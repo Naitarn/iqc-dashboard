@@ -1,0 +1,1408 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SCH Antibiogram</title>
+<meta name="description" content="SCH cumulative antibiogram: susceptibility by organism and specimen, resistance trends and 2027 projection.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Inter:wght@500;600&display=swap">
+<style>
+/* Design tokens from the SCH Lab Blue design system (light + dark). The dashboard markup below reads these names. */
+:root{
+  --color-bg:#f5fafc;--color-panel:#ffffff;--color-fg:#1b365d;--color-fg-muted:#4a5f7a;--color-border-line:#d3e6ef;
+  --color-ok:#005a9c;--color-warn:#e0707f;--color-bad:#c8102e;
+  --cds-chart-grid:#e3eef4;--cds-text-secondary:#4a5f7a;--cds-surface-popover:#ffffff;--cds-border:#d3e6ef;--cds-shadow-popover:0 8px 24px rgba(11,35,64,.14);
+  --cds-radius:8px;--cds-gap-sm:8px;--cds-gap-md:12px;--cds-gap-lg:24px;--cds-pad-md:12px;--cds-pad-lg:16px;
+  --cds-font-size-caption:12px;--cds-font-size-body:14px;--cds-font-size-heading:17px;--cds-font-size-title:26px;--cds-font-weight-medium:600;
+  --font-anthropic-sans:"IBM Plex Sans Thai","Noto Sans Thai",system-ui,sans-serif;--font-anthropic-serif:"IBM Plex Sans Thai","Noto Sans Thai",system-ui,sans-serif;
+  color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --color-bg:#0e1a2b;--color-panel:#15253a;--color-fg:#eaf6fb;--color-fg-muted:#a9bcd0;--color-border-line:#28405c;
+  --color-ok:#60c1e5;--color-warn:#f08a95;--color-bad:#f0627a;
+  --cds-chart-grid:#22385a;--cds-text-secondary:#a9bcd0;--cds-surface-popover:#15253a;--cds-border:#28405c;--cds-shadow-popover:0 8px 24px rgba(0,0,0,.45);color-scheme:dark}}
+:root[data-theme="dark"]{
+  --color-bg:#0e1a2b;--color-panel:#15253a;--color-fg:#eaf6fb;--color-fg-muted:#a9bcd0;--color-border-line:#28405c;
+  --color-ok:#60c1e5;--color-warn:#f08a95;--color-bad:#f0627a;
+  --cds-chart-grid:#22385a;--cds-text-secondary:#a9bcd0;--cds-surface-popover:#15253a;--cds-border:#28405c;--cds-shadow-popover:0 8px 24px rgba(0,0,0,.45);color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.55 var(--font-anthropic-sans)}
+#dash-root{max-width:1240px;margin:0 auto;padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.dash-select{font:inherit;font-size:14px;padding:7px 32px 7px 12px;border:1px solid var(--color-border-line);border-radius:8px;background-color:var(--color-panel);color:var(--color-fg);appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234a5f7a' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;max-width:100%}
+.ab-foot{margin-top:28px;color:var(--color-fg-muted);font-size:12px;text-align:center}
+</style>
+<script src="vendor/d3-7.9.0.min.js"></script>
+<script>
+/* Small stand-in for the Claude dashboard runtime: datasets from ./data, calculated views, and redraw-able "drawings". */
+(function () {
+  const rows = {}, calcs = {}, memo = {}, draws = {}, made = new WeakMap();
+  const loading = { status: 'loading', data: [] };
+  function data(id) {
+    if (rows[id]) return { status: 'ok', data: rows[id] };
+    const c = calcs[id];
+    if (!c) return loading;
+    if (memo[id]) return memo[id];
+    const ins = c.inputs.map(data);
+    if (ins.some((d) => d.status === 'error')) return { status: 'error', data: [] };
+    if (ins.some((d) => d.status !== 'ok')) return loading;
+    try { memo[id] = { status: 'ok', data: c.fn(...ins.map((d) => d.data)) }; }
+    catch (e) { console.error(id, e); memo[id] = { status: 'error', data: [], message: String(e) }; }
+    return memo[id];
+  }
+  function run(name) {
+    const spec = draws[name]; if (!spec) return;
+    document.querySelectorAll('[data-draw="' + name + '"]').forEach((el) => {
+      if (el.closest('[hidden]')) return;
+      try {
+        if (typeof spec === 'function') spec(el);
+        else { if (!made.has(el)) { el.replaceChildren(); made.set(el, spec.mount ? spec.mount(el) : null); } if (spec.update) spec.update(el, made.get(el)); }
+      } catch (e) { console.error('draw ' + name, e); }
+    });
+  }
+  window.dash = {
+    colors: ['var(--ab-blue)', 'var(--ab-sky)', 'var(--ab-navy)', '#7f8fa6'],
+    data,
+    calc(id, spec) { calcs[id] = spec; },
+    draw(name, spec) { if (spec) draws[name] = spec; else run(name); },
+    drawAll() { Object.keys(draws).forEach(run); },
+    setLink(id) { try { history.replaceState(null, '', '#' + id); } catch (e) {} },
+    load(id, list) { rows[id] = list; Object.keys(memo).forEach((k) => delete memo[k]); },
+  };
+})();
+</script>
+</head>
+<body>
+<div id="dash-root" lang="th">
+<style>
+  .ab {
+    /* Palette: colorhunt.co/palette/1b365d005a9c60c1e5a0e0ef (navy, blue, sky, pale) on white.
+       Blue = susceptible (good); red is kept only for resistance, which the palette has no colour for. */
+    --ab-navy: #1B365D; --ab-blue: #005A9C; --ab-sky: #60C1E5; --ab-pale: #A0E0EF; --ab-red: #c8102e;
+    --ab-good: var(--color-ok); --ab-mid: var(--color-warn); --ab-bad: var(--color-bad);
+    --ab-line: color-mix(in srgb, var(--ab-pale) 70%, var(--color-border-line));
+    --ab-head: color-mix(in srgb, var(--ab-navy) 70%, var(--color-fg));
+  }
+  .ab { display: grid; gap: var(--cds-gap-lg); font-family: var(--font-anthropic-sans); color: var(--color-fg); }
+  .ab-head { display: grid; gap: var(--cds-gap-sm); }
+  .ab-hero { position: relative; overflow: hidden; border-radius: calc(var(--cds-radius) * 2); padding: clamp(20px, 4vw, 36px) clamp(16px, 4vw, 36px) 14px; gap: clamp(16px, 3vw, 28px); color: #fff; isolation: isolate;
+    background: radial-gradient(120% 140% at 0% 0%, #005A9C 0%, transparent 55%), radial-gradient(120% 140% at 100% 100%, #60C1E5 0%, transparent 60%), #1B365D; }
+  .ab-herobg { position: absolute; inset: 0; z-index: -1; }
+  .ab-herobg canvas { width: 100%; height: 100%; display: block; }
+  .ab-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, rgba(5, 15, 30, 0) 30%, rgba(5, 15, 30, .35) 100%); pointer-events: none; }
+  .ab-herotx { display: grid; gap: 6px; max-width: 60ch; position: relative; z-index: 1; }
+  .ab-hero .ab-tabs { position: relative; z-index: 1; }
+  .ab-heroart { position: absolute; top: 0; right: 0; height: 100%; width: min(70%, 680px); z-index: 0; pointer-events: none; }
+  .ab-heroart .ln { fill: none; stroke: rgba(255,255,255,.55); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+  .ab-heroart .hl { fill: none; stroke: rgba(255,255,255,.7); stroke-width: 1.8; stroke-linecap: round; }
+  .ab-heroart .fl { fill: rgba(255,255,255,.28); }
+  .ab-heroart .fl2 { fill: rgba(160,224,239,.22); }
+  .ab-heroart .at { fill: rgba(255,255,255,.75); }
+  .ab-heroart .lb { fill: rgba(255,255,255,.75); font: 600 12px var(--font-anthropic-sans); }
+  .ab-heroart .d { fill: rgba(255,255,255,.16); }
+  @media (max-width: 640px) { .ab-heroart { width: 100%; opacity: .45; } }
+  .ab-eyebrow { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
+  .ab-title { font-family: var(--font-anthropic-serif); font-weight: 600; font-size: clamp(30px, 5vw, 46px); line-height: 1.05; margin: 0; text-wrap: balance; letter-spacing: -.01em; }
+  .ab-sub { margin: 0; opacity: .9; font-size: var(--cds-font-size-body); }
+  .ab-hero .ab-tabs { border: 0; gap: 6px; flex-wrap: wrap; }
+  .ab-hero .ab-tabs button { color: #fff; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .28); border-radius: 999px; padding: 7px 14px; margin: 0; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+  .ab-tabs button { display: inline-flex; align-items: center; gap: 6px; }
+  .ab-ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .ab-hero .ab-tabs button:hover { background: rgba(255, 255, 255, .24); }
+  .ab-hero .ab-tabs button[aria-selected="true"] { background: #fff; color: #1B365D; border-color: #fff; }
+  .ab-hero .ab-tabs button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .ab-take { margin: 0; max-width: 72ch; line-height: 1.6; }
+  .ab-take i { font-style: italic; }
+  .ab-muted { color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); }
+  .ab-controls { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: center; }
+  .ab-seg { display: flex; flex-wrap: wrap; gap: 4px; }
+  .ab-seg button { font: inherit; font-size: var(--cds-font-size-body); border: 1px solid var(--color-border-line); background: var(--color-panel); color: var(--color-fg); border-radius: var(--cds-radius); padding: 6px 12px; cursor: pointer; display: inline-flex; gap: 6px; align-items: baseline; }
+  .ab-seg button[aria-pressed="true"] { background: var(--ab-blue); color: #fff; border-color: var(--ab-blue); }
+  .ab-seg button:hover { border-color: var(--ab-sky); }
+  .ab-seg button:focus-visible, .ab-org:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  .ab-seg .ab-th { font-size: var(--cds-font-size-caption); opacity: .75; }
+  .ab-cnt { font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; opacity: .75; }
+  .ab-specs { width: 100%; }
+  .ab-label { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .ab-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--cds-gap-md); }
+  .ab-card { background: var(--color-panel); border: 1px solid var(--ab-line); box-shadow: inset 0 3px 0 var(--ab-sky); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: 4px; min-width: 0; }
+  .ab-big { color: var(--ab-head); font-family: var(--font-anthropic-serif); font-weight: 600; font-size: var(--cds-font-size-title); font-variant-numeric: tabular-nums; }
+  .ab-sec { display: grid; gap: var(--cds-gap-sm); min-width: 0; }
+  .ab-bighead { margin: var(--cds-gap-md) 0 0; color: var(--ab-head); font-family: var(--font-anthropic-serif); font-weight: 600; font-size: clamp(24px, 3.4vw, 32px); line-height: 1.15; letter-spacing: -.01em; text-wrap: balance; padding-bottom: 8px; border-bottom: 2px solid var(--ab-sky); }
+  .ab-sec h2 { color: var(--ab-head); font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); margin: 0; }
+  .ab-legend { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: center; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ab-sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin-right: 4px; }
+  .s-hi { background: color-mix(in srgb, var(--ab-pale) 60%, var(--color-panel)); }
+  .s-mid { background: color-mix(in srgb, var(--ab-mid) 30%, var(--color-panel)); }
+  .s-lo { background: color-mix(in srgb, var(--ab-bad) 40%, var(--color-panel)); }
+  .ab-wrap { position: relative; overflow-x: auto; border: 1px solid var(--ab-line); border-radius: var(--cds-radius); background: var(--color-panel); min-height: 120px; }
+  .ab-tbl { border-collapse: separate; border-spacing: 0; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .ab-tbl th, .ab-tbl td { border-bottom: 1px solid var(--color-border-line); padding: 0; }
+  .ab-tbl thead th { position: sticky; top: 0; background: color-mix(in srgb, var(--ab-pale) 25%, var(--color-panel)); z-index: 1; }
+  .ab-tbl .ab-cls { font-weight: var(--cds-font-weight-medium); color: var(--color-fg-muted); text-align: left; padding: 6px 6px 2px; border-left: 1px solid var(--color-border-line); white-space: nowrap; }
+  .ab-tbl .ab-abx { height: 150px; vertical-align: bottom; padding: 4px 0; }
+  .ab-tbl .ab-abx span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; font-weight: 400; display: inline-block; padding: 0 2px; }
+  .ab-tbl .ab-first { position: sticky; left: 0; background: var(--color-panel); z-index: 2; text-align: left; padding: 4px 10px 4px 8px; min-width: 190px; max-width: 240px; border-right: 1px solid var(--color-border-line); }
+  .ab-tbl thead .ab-first { z-index: 3; vertical-align: bottom; font-weight: 400; color: var(--color-fg-muted); }
+  .ab-tbl .ab-n { text-align: right; padding: 4px 8px; color: var(--color-fg-muted); border-right: 1px solid var(--color-border-line); }
+  .ab-c { width: 44px; min-width: 44px; height: 38px; text-align: center; line-height: 1.1; }
+  .ab-c b { display: block; font-weight: var(--cds-font-weight-medium); font-size: 12px; }
+  .ab-c small { display: block; font-size: 10px; opacity: .65; }
+  .ab-c.low-n b { font-weight: 400; }
+  .ab-gs { border-left: 1px solid var(--color-border-line); }
+  .ab-org { font: inherit; background: none; border: 0; color: var(--color-fg); text-align: left; padding: 0; cursor: pointer; font-style: italic; text-decoration: underline dotted; text-underline-offset: 3px; }
+  tr.ab-sel .ab-first { box-shadow: inset 3px 0 0 var(--color-fg); }
+  .ab-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 6px 8px; font-size: var(--cds-font-size-caption); z-index: 5; max-width: 260px; }
+  .ab-tip i { font-style: italic; }
+  .ab-msg { padding: var(--cds-pad-lg); color: var(--color-fg-muted); }
+  .ab-bars { display: grid; gap: 6px; }
+  .ab-bar { display: grid; grid-template-columns: minmax(120px, 34%) 1fr 3.5em; gap: var(--cds-gap-sm); align-items: center; font-size: var(--cds-font-size-caption); }
+  .ab-bar .nm { font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ab-bar .tr { height: 14px; background: var(--cds-chart-grid); border-radius: 3px; overflow: hidden; }
+  .ab-bar .fl { height: 100%; border-radius: 3px; }
+  .ab-bar .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .ab-grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-lg); }
+  .ab-notes summary { cursor: pointer; }
+  .ab-notes ul { margin: var(--cds-gap-sm) 0 0; padding-left: 1.2em; line-height: 1.6; max-width: 80ch; }
+  .ab-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-border-line); }
+  .ab-tabs button { font: inherit; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--color-fg-muted); padding: 8px 12px; cursor: pointer; margin-bottom: -1px; }
+  .ab-tabs button[aria-selected="true"] { color: var(--color-fg); border-bottom-color: var(--color-fg); font-weight: var(--cds-font-weight-medium); }
+  .ab-tabs button:focus-visible, .ab-check input:focus-visible, .ab-li:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 2px; }
+  .ab-page { display: grid; gap: var(--cds-gap-lg); }
+  .ab-check { display: inline-flex; gap: 6px; align-items: center; font-size: var(--cds-font-size-body); cursor: pointer; }
+  .ab-ov { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--cds-gap-md); align-items: start; }
+  /* Specimen cards: 4 on the first row, 3 on the second (12-column grid) */
+  .ab-ov43 { grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: stretch; }
+  .ab-ov43 > * { grid-column: span 3; }
+  .ab-ov43 > :nth-child(n+5) { grid-column: span 4; }
+  .ab-ov43 .ab-ovh { align-items: center; padding-bottom: 6px; border-bottom: 2px solid var(--ab-pale); }
+  .ab-ov43 .ab-ovh h3 { font-size: 22px; font-weight: 700; line-height: 1.15; color: var(--ab-head); letter-spacing: -.01em; }
+  .ab-ov43 .ab-ovh .tot { font-weight: var(--cds-font-weight-medium); }
+  @media (max-width: 900px) { .ab-ov43 > *, .ab-ov43 > :nth-child(n+5) { grid-column: span 6; } }
+  @media (max-width: 560px) { .ab-ov43 > *, .ab-ov43 > :nth-child(n+5) { grid-column: span 12; } }
+  .ab-ovc { background: var(--color-panel); border: 1px solid var(--ab-line); border-radius: var(--cds-radius); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); min-width: 0; }
+  .ab-ovh { display: flex; justify-content: space-between; align-items: baseline; gap: var(--cds-gap-sm); }
+  .ab-ovh h3 { color: var(--ab-head); margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+  .ab-ovh .tot { font-variant-numeric: tabular-nums; color: var(--color-fg-muted); font-size: var(--cds-font-size-caption); white-space: nowrap; }
+  .ab-chips { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; }
+  .ab-badge { display: inline-block; font-size: 11px; font-style: normal; font-weight: var(--cds-font-weight-medium); padding: 1px 6px; border-radius: 999px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* Badges and bar charts: colorhunt.co/palette/ff0052ffd40000c68d0055da */
+  .ab { --bd-red: #FF0052; --bd-yellow: #FFD400; --bd-green: #00C68D; --bd-blue: #0055DA; }
+  .b-warn { background: var(--bd-yellow); color: #1f1a00; }
+  .b-bad { background: var(--bd-red); color: #ffffff; }
+  .b-ok { background: var(--bd-green); color: #00261b; }
+  /* One colour per resistance name (solid = confirmed in the organism name, dashed = suspected from AST) */
+  .ph-esbl { --c: #FFD400; --on: #1f1a00; }
+  .ph-mrsa { --c: #FF7F50; --on: #1a0600; }
+  .ph-cre  { --c: #8FD14F; --on: #0f2400; }
+  .ph-mdr  { --c: #BA68C8; --on: #1e0526; }
+  .ph-crab { --c: #6D4C41; --on: #ffffff; }
+  .ph-crpa { --c: #0055DA; --on: #ffffff; }
+  .ph-vre  { --c: #00897B; --on: #ffffff; }
+  .ab-badge.ph { background: var(--c); color: var(--on); border: 1.5px solid var(--c); }
+  .ab-badge.ph.b-sus { background: color-mix(in srgb, var(--c) 14%, var(--color-panel)); color: var(--color-fg); border: 1.5px dashed var(--c); }
+  .b-none { color: var(--color-fg-muted); border: 1px solid var(--color-border-line); }
+  .b-sus { border: 1.5px dashed; font-weight: 500; color: var(--color-fg); }
+  .b-sus.b-warn { background: color-mix(in srgb, var(--bd-yellow) 16%, var(--color-panel)); border-color: color-mix(in srgb, var(--bd-yellow) 85%, #000); }
+  .b-sus.b-bad { background: color-mix(in srgb, var(--bd-red) 10%, var(--color-panel)); border-color: var(--bd-red); }
+  .ab-chips .lbl { font-size: 11px; color: var(--color-fg-muted); align-self: center; }
+  .ab-ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .ab-li { display: grid; grid-template-columns: 1.4em minmax(0, 1fr) 60px 2.6em; gap: 6px; align-items: center; font-size: var(--cds-font-size-caption); width: 100%; font: inherit; font-size: var(--cds-font-size-caption); background: none; border: 0; color: var(--color-fg); text-align: left; padding: 3px 2px; border-radius: 4px; cursor: pointer; }
+  .ab-li:hover { background: color-mix(in srgb, var(--color-fg) 6%, transparent); }
+  .ab-li .rk { color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+  .ab-li .nm { min-width: 0; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; }
+  .ab-li .nm i { overflow-wrap: anywhere; }
+  .ab-li .tr { height: 8px; background: var(--cds-chart-grid); border-radius: 3px; overflow: hidden; }
+  .ab-li .fl { height: 100%; }
+  .ab-li .v { text-align: right; font-variant-numeric: tabular-nums; }
+  .ab-more { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+  .ab-fc { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-md); align-items: start; }
+  .ab-fct { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .ab-fct th { text-align: right; font-weight: 400; color: var(--color-fg-muted); padding: 4px 6px; border-bottom: 1px solid var(--color-border-line); white-space: nowrap; }
+  .ab-fct th:first-child, .ab-fct td:first-child { text-align: left; }
+  .ab-fct td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--color-border-line); }
+  .ab-fct td:first-child { min-width: 0; overflow-wrap: anywhere; }
+  .ab-fct .org { font-style: italic; color: var(--color-fg-muted); display: block; font-size: 11px; }
+  .d-down { color: var(--ab-bad); } .d-up { color: var(--ab-good); } .d-flat { color: var(--color-fg-muted); }
+  .ab-fcwrap { overflow-x: auto; }
+  .ab-fcsel { max-width: 100%; }
+  .ab-guide { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--cds-gap-md); align-items: start; }
+  .ab-guide h3 { color: var(--ab-head); margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+  .ab-guide p, .ab-guide ul, .ab-guide ol { margin: 0; line-height: 1.6; font-size: var(--cds-font-size-body); }
+  .ab-guide ul, .ab-guide ol { padding-left: 1.2em; display: grid; gap: 4px; }
+  .ab-rules { width: 100%; border-collapse: collapse; font-size: var(--cds-font-size-caption); }
+  .ab-rules th, .ab-rules td { text-align: left; vertical-align: top; padding: 6px; border-bottom: 1px solid var(--color-border-line); }
+  .ab-rules th { font-weight: 400; color: var(--color-fg-muted); }
+  .ab-rules td:first-child { white-space: nowrap; }
+  .ab-rules i { font-style: italic; }
+  .ab-ex { display: grid; gap: 8px; }
+  .ab-exrow { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 8px; align-items: start; font-size: var(--cds-font-size-body); line-height: 1.5; }
+  .ab-exrow .ab-badge { justify-self: start; margin-top: 2px; }
+  .ab-pc { position: relative; min-height: 260px; }
+  .ab-pc svg { display: block; width: 100%; overflow: visible; }
+  .ab-pc text { font-size: 11px; fill: var(--cds-text-secondary); font-family: var(--font-anthropic-sans); }
+  .ab-pc .vl { fill: var(--color-fg); font-variant-numeric: tabular-nums; }
+  .ab-fct tr.sel td { background: color-mix(in srgb, var(--color-fg) 7%, transparent); }
+  .ab-fct tbody tr[data-abx] { cursor: pointer; }
+  .ab-pctl { display: flex; flex-wrap: wrap; gap: var(--cds-gap-md); align-items: center; }
+  .ab-bk { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: var(--cds-gap-md); }
+  .ab-pie { display: grid; justify-items: center; gap: 2px; text-align: center; padding: 6px 4px; border-radius: var(--cds-radius); min-width: 0; }
+  .ab-pie svg { width: 96px; height: 96px; display: block; }
+  .ab-pie .pc { font-size: 20px; font-weight: var(--cds-font-weight-medium); fill: var(--color-fg); font-variant-numeric: tabular-nums; }
+  .ab-pie .nm { font-size: var(--cds-font-size-caption); line-height: 1.3; overflow-wrap: anywhere; }
+  .ab-pie .gp, .ab-pie .nn { font-size: 10px; color: var(--color-fg-muted); }
+  .ab-pie.low-n svg { opacity: .45; }
+  .ab-bkr { display: grid; grid-template-columns: minmax(110px, 30%) minmax(0, 1fr) 3.2em; gap: 10px; align-items: center; }
+  .ab-bkr .nm { display: grid; line-height: 1.25; min-width: 0; }
+  .ab-bkr .nm b { font-weight: 400; overflow-wrap: anywhere; }
+  .ab-bkr .nm small { font-size: 11px; color: var(--color-fg-muted); }
+  .ab-bkr .tr { position: relative; height: 18px; border-radius: 4px; background: var(--cds-chart-grid); overflow: hidden; }
+  .ab-bkr .tr::before, .ab-bkr .tr::after { content: ""; position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-fg); opacity: .25; z-index: 1; }
+  .ab-bkr .tr::before { left: 60%; } .ab-bkr .tr::after { left: 80%; }
+  .ab-bkr .fl { height: 100%; display: block; border-radius: 4px; }
+  .ab-bkr.low-n .fl { opacity: .4; }
+  .ab-bkr .v { text-align: right; font-weight: var(--cds-font-weight-medium); font-variant-numeric: tabular-nums; font-size: var(--cds-font-size-body); }
+  .ab-bkr .v small { display: block; font-weight: 400; font-size: 10px; color: var(--color-fg-muted); }
+  .ab-bm th.sp { padding: 6px 4px; font-weight: var(--cds-font-weight-medium); text-align: center; white-space: nowrap; vertical-align: bottom; }
+  .ab-bm th.sp small { display: block; font-weight: 400; color: var(--color-fg-muted); font-size: 10px; }
+  .ab-bm .ab-c { width: 64px; min-width: 56px; height: 32px; }
+  .ab-bm .ab-c b { font-size: 13px; }
+  .ab-bm .ab-c.low-n b { opacity: .55; }
+  .ab-bm tr.grp th { text-align: left; padding: 8px 8px 4px; font-size: 11px; color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .04em; font-weight: 400; background: var(--color-panel); position: sticky; left: 0; }
+  .ab-bs { display: grid; gap: 6px; }
+  .ab-bsg { font-size: 11px; color: var(--color-fg-muted); text-transform: uppercase; letter-spacing: .04em; margin-top: 4px; }
+  .ab-bsr { display: grid; grid-template-columns: minmax(0, 1fr) 70px 3em 3.2em; gap: 6px; align-items: center; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+  .ab-bsr .nm { overflow-wrap: anywhere; }
+  .ab-bsr .tr { height: 8px; background: var(--cds-chart-grid); border-radius: 3px; overflow: hidden; }
+  .ab-bsr .fl { height: 100%; display: block; }
+  .ab-bsr .v { text-align: right; font-weight: var(--cds-font-weight-medium); }
+  .ab-bsr .n { text-align: right; color: var(--color-fg-muted); }
+  .ab-bsr.low-n .v { font-weight: 400; color: var(--color-fg-muted); }
+  .ab-howto { background: color-mix(in srgb, var(--color-fg) 4%, var(--color-panel)); border-radius: var(--cds-radius); padding: var(--cds-pad-md); display: grid; gap: 6px; font-size: var(--cds-font-size-caption); line-height: 1.6; }
+  .ab-howto ol { margin: 0; padding-left: 1.2em; }
+  @media (max-width: 520px) { .ab-tbl .ab-first { min-width: 140px; max-width: 160px; } }
+
+  /* Header B · Bacteria (from the SCH Antibiogram Hero canvas). DM Serif Display, SIL OFL 1.1, uploaded with the page */
+  @font-face { font-family: 'DM Serif Display'; font-style: normal; font-weight: 400; font-display: swap; src: url(fonts/dmserif-regular.woff2) format('woff2'); }
+  @font-face { font-family: 'DM Serif Display'; font-style: italic; font-weight: 400; font-display: swap; src: url(fonts/dmserif-italic.woff2) format('woff2'); }
+  .ab-hero { background: linear-gradient(120deg, #1B365D 0%, #0B2340 55%, #08182D 100%) !important; min-height: 300px; padding: 40px clamp(20px, 4.4vw, 56px) 30px !important; justify-content: space-between; }
+  .ab-hero::after { display: none; }
+  .ab-bact { position: absolute; top: -20px; right: -22px; height: calc(100% + 40px); width: min(58%, 680px); z-index: 0; pointer-events: none; }
+  .ab-hero .ab-eyebrow { font-family: Inter, system-ui, sans-serif; font-size: 12px; font-weight: 600; letter-spacing: .32em; color: #60C1E5; opacity: 1; text-transform: none; }
+  .ab-hero .ab-title { font-family: 'DM Serif Display', Georgia, 'Times New Roman', serif !important; font-weight: 400 !important; font-size: clamp(56px, 9.4vw, 120px) !important; line-height: 1 !important; letter-spacing: -.005em; color: #ffffff; }
+  .ab-title-it { font-style: italic; color: #A0E0EF; }
+  .ab-rule { width: 96px; height: 3px; border-radius: 3px; background: #60C1E5; margin-top: 10px; }
+  .ab-hero .ab-tabs button { background: transparent; border: 1px solid rgba(160,224,239,.45); padding: 10px 18px; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .ab-hero .ab-tabs button:hover { background: rgba(160,224,239,.12); }
+  .ab-hero .ab-tabs button[aria-selected="true"] { background: #A0E0EF; color: #0B2340; border-color: #A0E0EF; font-weight: 600; }
+  @media (max-width: 760px) { .ab-bact { width: 100%; opacity: .35; } }
+</style>
+
+<div class="ab" lang="th" data-read="">
+  <header class="ab-head ab-hero" id="top">
+    <svg class="ab-bact" aria-hidden="true" focusable="false" viewBox="0 0 620 360" preserveAspectRatio="xMaxYMid meet">
+    <defs>
+      <linearGradient id="abx-rb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd8ef"></stop><stop offset=".45" stop-color="#2f8fca"></stop><stop offset="1" stop-color="#0f4f86"></stop></linearGradient>
+      <linearGradient id="abx-rb2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6fc3e6"></stop><stop offset=".5" stop-color="#1f6fae"></stop><stop offset="1" stop-color="#0c3b66"></stop></linearGradient>
+      <linearGradient id="abx-rh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".75"></stop><stop offset="1" stop-color="#ffffff" stop-opacity="0"></stop></linearGradient>
+      <radialGradient id="abx-cs" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#d6f3fb"></stop><stop offset=".45" stop-color="#60C1E5"></stop><stop offset="1" stop-color="#005A9C"></stop></radialGradient>
+      <radialGradient id="abx-cs2" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#bfe9f6"></stop><stop offset=".5" stop-color="#3aa3d6"></stop><stop offset="1" stop-color="#0b4378"></stop></radialGradient>
+      <radialGradient id="abx-bg" r=".5"><stop offset="0" stop-color="#60C1E5" stop-opacity=".42"></stop><stop offset="1" stop-color="#60C1E5" stop-opacity="0"></stop></radialGradient>
+      <filter id="abx-soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="3.5"></feGaussianBlur></filter>
+      <filter id="abx-shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#020a14" flood-opacity=".6"></feDropShadow></filter>
+    </defs>
+    <ellipse cx="330" cy="180" rx="300" ry="170" fill="url(#abx-bg)"></ellipse>
+    <circle cx="158" cy="195" r="1.6" fill="#A0E0EF" fill-opacity="0.52"></circle><circle cx="383" cy="32" r="1.0" fill="#A0E0EF" fill-opacity="0.63"></circle><circle cx="170" cy="90" r="2.6" fill="#A0E0EF" fill-opacity="0.46"></circle><circle cx="505" cy="172" r="2.0" fill="#A0E0EF" fill-opacity="0.32"></circle><circle cx="388" cy="305" r="1.8" fill="#A0E0EF" fill-opacity="0.58"></circle><circle cx="409" cy="32" r="2.2" fill="#A0E0EF" fill-opacity="0.52"></circle><circle cx="195" cy="21" r="2.4" fill="#A0E0EF" fill-opacity="0.46"></circle><circle cx="437" cy="309" r="2.1" fill="#A0E0EF" fill-opacity="0.66"></circle><circle cx="249" cy="282" r="1.7" fill="#A0E0EF" fill-opacity="0.67"></circle><circle cx="530" cy="43" r="1.2" fill="#A0E0EF" fill-opacity="0.35"></circle><circle cx="580" cy="158" r="2.0" fill="#A0E0EF" fill-opacity="0.39"></circle><circle cx="314" cy="141" r="1.6" fill="#A0E0EF" fill-opacity="0.51"></circle><circle cx="359" cy="317" r="2.1" fill="#A0E0EF" fill-opacity="0.67"></circle><circle cx="517" cy="347" r="2.1" fill="#A0E0EF" fill-opacity="0.32"></circle><circle cx="519" cy="338" r="2.4" fill="#A0E0EF" fill-opacity="0.51"></circle><circle cx="434" cy="82" r="2.3" fill="#A0E0EF" fill-opacity="0.51"></circle><circle cx="185" cy="32" r="2.4" fill="#A0E0EF" fill-opacity="0.70"></circle><circle cx="71" cy="282" r="1.7" fill="#A0E0EF" fill-opacity="0.32"></circle><circle cx="190" cy="271" r="2.4" fill="#A0E0EF" fill-opacity="0.27"></circle><circle cx="376" cy="25" r="2.1" fill="#A0E0EF" fill-opacity="0.40"></circle><circle cx="531" cy="343" r="1.8" fill="#A0E0EF" fill-opacity="0.70"></circle><circle cx="200" cy="36" r="2.0" fill="#A0E0EF" fill-opacity="0.26"></circle><circle cx="134" cy="149" r="2.0" fill="#A0E0EF" fill-opacity="0.32"></circle><circle cx="45" cy="305" r="1.5" fill="#A0E0EF" fill-opacity="0.68"></circle><circle cx="540" cy="138" r="1.7" fill="#A0E0EF" fill-opacity="0.48"></circle><circle cx="393" cy="213" r="1.9" fill="#A0E0EF" fill-opacity="0.53"></circle><circle cx="566" cy="182" r="1.7" fill="#A0E0EF" fill-opacity="0.57"></circle><circle cx="158" cy="112" r="2.6" fill="#A0E0EF" fill-opacity="0.48"></circle><circle cx="338" cy="14" r="1.7" fill="#A0E0EF" fill-opacity="0.51"></circle><circle cx="32" cy="219" r="2.0" fill="#A0E0EF" fill-opacity="0.28"></circle><circle cx="384" cy="169" r="2.1" fill="#A0E0EF" fill-opacity="0.41"></circle><circle cx="430" cy="261" r="1.0" fill="#A0E0EF" fill-opacity="0.28"></circle><circle cx="412" cy="338" r="1.4" fill="#A0E0EF" fill-opacity="0.46"></circle><circle cx="364" cy="119" r="1.6" fill="#A0E0EF" fill-opacity="0.39"></circle>
+    <g transform="translate(150 70) rotate(18) scale(.62)" filter="url(#abx-soft)" opacity=".55"><g>
+        <g stroke="#A0E0EF" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round"><line x1="-59.0" y1="-30.0" x2="-59.4" y2="-39.0"></line><line x1="-50.5" y1="-30.0" x2="-50.5" y2="-37.9"></line><line x1="-37.5" y1="-30.0" x2="-37.5" y2="-36.1"></line><line x1="-30.0" y1="-30.0" x2="-30.0" y2="-39.7"></line><line x1="-23.0" y1="-30.0" x2="-23.0" y2="-37.1"></line><line x1="-9.9" y1="-30.0" x2="-9.9" y2="-37.2"></line><line x1="-5.7" y1="-30.0" x2="-5.7" y2="-38.2"></line><line x1="7.6" y1="-30.0" x2="7.6" y2="-36.5"></line><line x1="13.7" y1="-30.0" x2="13.7" y2="-37.7"></line><line x1="26.9" y1="-30.0" x2="26.9" y2="-38.2"></line><line x1="36.3" y1="-30.0" x2="36.3" y2="-36.8"></line><line x1="41.2" y1="-30.0" x2="41.2" y2="-39.3"></line><line x1="54.8" y1="-30.0" x2="54.8" y2="-38.3"></line><line x1="58.6" y1="-30.0" x2="58.8" y2="-36.6"></line><line x1="69.9" y1="-27.5" x2="72.6" y2="-33.9"></line><line x1="79.2" y1="-21.2" x2="86.4" y2="-28.4"></line><line x1="81.9" y1="-18.1" x2="87.8" y2="-22.5"></line><line x1="87.5" y1="-5.2" x2="96.6" y2="-6.8"></line><line x1="87.8" y1="3.9" x2="95.4" y2="4.9"></line><line x1="87.0" y1="7.5" x2="94.3" y2="9.4"></line><line x1="80.3" y1="20.1" x2="85.7" y2="25.1"></line><line x1="76.2" y1="23.9" x2="81.1" y2="30.3"></line><line x1="67.6" y1="28.4" x2="70.2" y2="36.0"></line><line x1="54.6" y1="30.0" x2="54.6" y2="36.8"></line><line x1="52.8" y1="30.0" x2="52.8" y2="40.7"></line><line x1="36.7" y1="30.0" x2="36.7" y2="40.9"></line><line x1="31.1" y1="30.0" x2="31.1" y2="40.8"></line><line x1="18.0" y1="30.0" x2="18.0" y2="37.1"></line><line x1="10.3" y1="30.0" x2="10.3" y2="40.2"></line><line x1="1.8" y1="30.0" x2="1.8" y2="38.6"></line><line x1="-4.3" y1="30.0" x2="-4.3" y2="37.7"></line><line x1="-12.9" y1="30.0" x2="-12.9" y2="36.3"></line><line x1="-25.0" y1="30.0" x2="-25.0" y2="37.4"></line><line x1="-35.9" y1="30.0" x2="-35.9" y2="36.2"></line><line x1="-45.8" y1="30.0" x2="-45.8" y2="39.5"></line><line x1="-55.1" y1="30.0" x2="-55.1" y2="40.5"></line><line x1="-64.0" y1="29.4" x2="-65.8" y2="38.1"></line><line x1="-66.0" y1="28.9" x2="-68.6" y2="38.3"></line><line x1="-75.3" y1="24.5" x2="-79.7" y2="30.6"></line><line x1="-84.1" y1="14.9" x2="-91.5" y2="19.1"></line><line x1="-86.8" y1="8.3" x2="-97.1" y2="11.3"></line><line x1="-87.9" y1="-2.3" x2="-95.6" y2="-2.9"></line><line x1="-86.8" y1="-8.5" x2="-96.7" y2="-11.4"></line><line x1="-81.9" y1="-18.2" x2="-89.8" y2="-24.2"></line><line x1="-76.1" y1="-23.9" x2="-80.4" y2="-29.5"></line><line x1="-66.7" y1="-28.7" x2="-69.7" y2="-38.3"></line></g>
+        <path d="M84.0,6.0 L86.5,7.0 L89.0,8.0 L91.5,9.0 L94.0,9.9 L96.5,10.6 L99.0,11.1 L101.5,11.3 L104.0,11.3 L106.5,11.0 L109.0,10.3 L111.5,9.4 L114.0,8.3 L116.5,6.9 L119.0,5.5 L121.5,3.9 L124.0,2.5 L126.5,1.1 L129.0,-0.0 L131.5,-0.9 L134.0,-1.4 L136.5,-1.6 L139.0,-1.3 L141.5,-0.6 L144.0,0.4 L146.5,1.9 L149.0,3.6 L151.5,5.5 L154.0,7.5 L156.5,9.5 L159.0,11.3 L161.5,13.0 L164.0,14.4 L166.5,15.3 L169.0,15.8 L171.5,15.7 L174.0,15.1 L176.5,14.0 L179.0,12.5 L181.5,10.5 L184.0,8.2 L186.5,5.8 L189.0,3.2 L191.5,0.8 L194.0,-1.4 L196.5,-3.3 L199.0,-4.8 L201.5,-5.7 L204.0,-6.0 L206.5,-5.7 L209.0,-4.7 L211.5,-3.1 L214.0,-1.0 L216.5,1.5 L219.0,4.4 L221.5,7.4 L224.0,10.4 L226.5,13.2 L229.0,15.8 L231.5,17.8 L234.0,19.3" fill="none" stroke="#A0E0EF" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"></path>
+        <path d="M80.0,-10.0 L82.0,-9.4 L84.0,-8.8 L86.0,-8.2 L88.0,-7.6 L90.0,-7.1 L92.0,-6.7 L94.0,-6.3 L96.0,-6.1 L98.0,-6.0 L100.0,-6.0 L102.0,-6.2 L104.0,-6.6 L106.0,-7.1 L108.0,-7.8 L110.0,-8.5 L112.0,-9.4 L114.0,-10.3 L116.0,-11.3 L118.0,-12.2 L120.0,-13.1 L122.0,-14.0 L124.0,-14.7 L126.0,-15.3 L128.0,-15.7 L130.0,-15.9 L132.0,-15.9 L134.0,-15.7 L136.0,-15.3 L138.0,-14.7 L140.0,-13.8 L142.0,-12.8 L144.0,-11.7 L146.0,-10.4 L148.0,-9.1 L150.0,-7.8 L152.0,-6.5 L154.0,-5.3 L156.0,-4.3 L158.0,-3.4 L160.0,-2.7 L162.0,-2.3 L164.0,-2.1 L166.0,-2.2 L168.0,-2.6 L170.0,-3.3 L172.0,-4.3 L174.0,-5.5 L176.0,-6.8 L178.0,-8.4 L180.0,-10.0 L182.0,-11.7 L184.0,-13.3 L186.0,-14.9 L188.0,-16.4 L190.0,-17.6 L192.0,-18.6 L194.0,-19.3 L196.0,-19.7 L198.0,-19.8 L200.0,-19.5" fill="none" stroke="#A0E0EF" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"></path>
+        <rect x="-88" y="-30" width="176" height="60" rx="30" fill="url(#abx-rb2)"></rect>
+        <rect x="-88" y="-30" width="176" height="60" rx="30" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5"></rect>
+        <path d="M-46,2 C-23,-15 -6,16 17,-2 S41,12 49,-4" fill="none" stroke="#0b2340" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"></path>
+        <rect x="-74" y="-23" width="116" height="14" rx="7" fill="url(#abx-rh)"></rect>
+      </g></g>
+    <g transform="translate(520 300) rotate(-28) scale(.7)" filter="url(#abx-soft)" opacity=".6"><circle cx="0" cy="0" r="26" fill="url(#abx-cs2)"></circle><circle cx="0" cy="0" r="26" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="-8.3" cy="-9.9" rx="9.9" ry="5.7" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 -8.3 -9.9)"></ellipse><circle cx="46" cy="4" r="26" fill="url(#abx-cs2)"></circle><circle cx="46" cy="4" r="26" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="37.7" cy="-5.9" rx="9.9" ry="5.7" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 37.7 -5.9)"></ellipse></g>
+    <g transform="translate(330 170) rotate(-22)" filter="url(#abx-shadow)"><g>
+        <g stroke="#A0E0EF" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round"><line x1="-98.6" y1="-39.9" x2="-99.3" y2="-49.9"></line><line x1="-78.8" y1="-40.0" x2="-78.8" y2="-50.0"></line><line x1="-65.8" y1="-40.0" x2="-65.8" y2="-46.0"></line><line x1="-53.5" y1="-40.0" x2="-53.5" y2="-50.3"></line><line x1="-44.4" y1="-40.0" x2="-44.4" y2="-47.4"></line><line x1="-28.8" y1="-40.0" x2="-28.8" y2="-48.6"></line><line x1="-13.7" y1="-40.0" x2="-13.7" y2="-48.4"></line><line x1="2.9" y1="-40.0" x2="2.9" y2="-46.0"></line><line x1="10.9" y1="-40.0" x2="10.9" y2="-46.6"></line><line x1="25.3" y1="-40.0" x2="25.3" y2="-46.3"></line><line x1="45.9" y1="-40.0" x2="45.9" y2="-50.3"></line><line x1="52.6" y1="-40.0" x2="52.6" y2="-48.5"></line><line x1="68.3" y1="-40.0" x2="68.3" y2="-47.6"></line><line x1="82.4" y1="-40.0" x2="82.4" y2="-49.2"></line><line x1="98.1" y1="-39.9" x2="98.5" y2="-47.7"></line><line x1="108.5" y1="-38.0" x2="110.9" y2="-45.3"></line><line x1="120.2" y1="-31.9" x2="125.5" y2="-38.9"></line><line x1="131.9" y1="-17.7" x2="139.0" y2="-21.2"></line><line x1="134.9" y1="-9.5" x2="141.6" y2="-11.1"></line><line x1="135.5" y1="6.5" x2="144.4" y2="8.0"></line><line x1="129.2" y1="22.3" x2="135.8" y2="26.7"></line><line x1="119.6" y1="32.3" x2="124.9" y2="39.7"></line><line x1="110.1" y1="37.5" x2="112.8" y2="44.8"></line><line x1="96.0" y1="40.0" x2="96.0" y2="49.5"></line><line x1="82.8" y1="40.0" x2="82.8" y2="49.5"></line><line x1="68.7" y1="40.0" x2="68.7" y2="47.2"></line><line x1="54.3" y1="40.0" x2="54.3" y2="49.5"></line><line x1="44.2" y1="40.0" x2="44.2" y2="48.1"></line><line x1="27.5" y1="40.0" x2="27.5" y2="50.4"></line><line x1="9.6" y1="40.0" x2="9.6" y2="47.9"></line><line x1="-3.9" y1="40.0" x2="-3.9" y2="50.0"></line><line x1="-12.6" y1="40.0" x2="-12.6" y2="48.3"></line><line x1="-25.3" y1="40.0" x2="-25.3" y2="50.1"></line><line x1="-43.4" y1="40.0" x2="-43.4" y2="50.4"></line><line x1="-58.3" y1="40.0" x2="-58.3" y2="49.3"></line><line x1="-71.6" y1="40.0" x2="-71.6" y2="48.8"></line><line x1="-80.4" y1="40.0" x2="-80.4" y2="48.9"></line><line x1="-93.4" y1="40.0" x2="-93.4" y2="46.7"></line><line x1="-112.8" y1="36.3" x2="-115.4" y2="41.9"></line><line x1="-120.0" y1="32.0" x2="-123.9" y2="37.2"></line><line x1="-132.4" y1="16.5" x2="-138.7" y2="19.3"></line><line x1="-134.7" y1="9.9" x2="-144.6" y2="12.5"></line><line x1="-135.7" y1="-4.5" x2="-145.9" y2="-5.7"></line><line x1="-129.7" y1="-21.6" x2="-138.3" y2="-27.1"></line><line x1="-118.6" y1="-33.0" x2="-123.6" y2="-40.4"></line><line x1="-107.3" y1="-38.4" x2="-109.0" y2="-44.3"></line></g>
+        <path d="M132.0,6.0 L134.5,7.0 L137.0,8.0 L139.5,9.0 L142.0,9.9 L144.5,10.6 L147.0,11.1 L149.5,11.3 L152.0,11.3 L154.5,11.0 L157.0,10.3 L159.5,9.4 L162.0,8.3 L164.5,6.9 L167.0,5.5 L169.5,3.9 L172.0,2.5 L174.5,1.1 L177.0,-0.0 L179.5,-0.9 L182.0,-1.4 L184.5,-1.6 L187.0,-1.3 L189.5,-0.6 L192.0,0.4 L194.5,1.9 L197.0,3.6 L199.5,5.5 L202.0,7.5 L204.5,9.5 L207.0,11.3 L209.5,13.0 L212.0,14.4 L214.5,15.3 L217.0,15.8 L219.5,15.7 L222.0,15.1 L224.5,14.0 L227.0,12.5 L229.5,10.5 L232.0,8.2 L234.5,5.8 L237.0,3.2 L239.5,0.8 L242.0,-1.4 L244.5,-3.3 L247.0,-4.8 L249.5,-5.7 L252.0,-6.0 L254.5,-5.7 L257.0,-4.7 L259.5,-3.1 L262.0,-1.0 L264.5,1.5 L267.0,4.4 L269.5,7.4 L272.0,10.4 L274.5,13.2 L277.0,15.8 L279.5,17.8 L282.0,19.3" fill="none" stroke="#A0E0EF" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"></path>
+        <path d="M128.0,-10.0 L130.0,-9.4 L132.0,-8.8 L134.0,-8.2 L136.0,-7.6 L138.0,-7.1 L140.0,-6.7 L142.0,-6.3 L144.0,-6.1 L146.0,-6.0 L148.0,-6.0 L150.0,-6.2 L152.0,-6.6 L154.0,-7.1 L156.0,-7.8 L158.0,-8.5 L160.0,-9.4 L162.0,-10.3 L164.0,-11.3 L166.0,-12.2 L168.0,-13.1 L170.0,-14.0 L172.0,-14.7 L174.0,-15.3 L176.0,-15.7 L178.0,-15.9 L180.0,-15.9 L182.0,-15.7 L184.0,-15.3 L186.0,-14.7 L188.0,-13.8 L190.0,-12.8 L192.0,-11.7 L194.0,-10.4 L196.0,-9.1 L198.0,-7.8 L200.0,-6.5 L202.0,-5.3 L204.0,-4.3 L206.0,-3.4 L208.0,-2.7 L210.0,-2.3 L212.0,-2.1 L214.0,-2.2 L216.0,-2.6 L218.0,-3.3 L220.0,-4.3 L222.0,-5.5 L224.0,-6.8 L226.0,-8.4 L228.0,-10.0 L230.0,-11.7 L232.0,-13.3 L234.0,-14.9 L236.0,-16.4 L238.0,-17.6 L240.0,-18.6 L242.0,-19.3 L244.0,-19.7 L246.0,-19.8 L248.0,-19.5" fill="none" stroke="#A0E0EF" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"></path>
+        <rect x="-136" y="-40" width="272" height="80" rx="40" fill="url(#abx-rb)"></rect>
+        <rect x="-136" y="-40" width="272" height="80" rx="40" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5"></rect>
+        <path d="M-77,2 C-38,-20 -10,22 29,-2 S67,16 82,-4" fill="none" stroke="#0b2340" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"></path>
+        <rect x="-122" y="-33" width="192" height="18" rx="9" fill="url(#abx-rh)"></rect>
+      </g></g>
+    <g transform="translate(250 268) rotate(12) scale(.78)" filter="url(#abx-shadow)"><g>
+        <g stroke="#A0E0EF" stroke-opacity=".55" stroke-width="1.4" stroke-linecap="round"><line x1="-59.9" y1="-30.0" x2="-59.9" y2="-38.6"></line><line x1="-50.8" y1="-30.0" x2="-50.8" y2="-36.5"></line><line x1="-41.0" y1="-30.0" x2="-41.0" y2="-40.7"></line><line x1="-37.0" y1="-30.0" x2="-37.0" y2="-37.6"></line><line x1="-23.5" y1="-30.0" x2="-23.5" y2="-40.1"></line><line x1="-16.6" y1="-30.0" x2="-16.6" y2="-36.9"></line><line x1="-7.1" y1="-30.0" x2="-7.1" y2="-39.1"></line><line x1="6.5" y1="-30.0" x2="6.5" y2="-38.0"></line><line x1="12.9" y1="-30.0" x2="12.9" y2="-38.0"></line><line x1="22.2" y1="-30.0" x2="22.2" y2="-38.1"></line><line x1="29.6" y1="-30.0" x2="29.6" y2="-38.5"></line><line x1="46.2" y1="-30.0" x2="46.2" y2="-38.1"></line><line x1="53.8" y1="-30.0" x2="53.8" y2="-36.8"></line><line x1="62.9" y1="-30.0" x2="63.2" y2="-39.8"></line><line x1="72.0" y1="-28.3" x2="74.9" y2="-36.4"></line><line x1="79.1" y1="-24.6" x2="84.4" y2="-32.2"></line><line x1="87.8" y1="-15.4" x2="93.6" y2="-18.8"></line><line x1="89.2" y1="-12.6" x2="98.0" y2="-16.7"></line><line x1="91.8" y1="3.0" x2="100.4" y2="3.9"></line><line x1="90.7" y1="8.6" x2="99.9" y2="11.3"></line><line x1="87.8" y1="15.4" x2="94.1" y2="19.1"></line><line x1="81.6" y1="22.7" x2="87.5" y2="29.4"></line><line x1="72.7" y1="28.0" x2="75.3" y2="34.7"></line><line x1="60.5" y1="30.0" x2="60.5" y2="40.8"></line><line x1="54.1" y1="30.0" x2="54.1" y2="39.5"></line><line x1="43.7" y1="30.0" x2="43.7" y2="40.3"></line><line x1="32.9" y1="30.0" x2="32.9" y2="37.3"></line><line x1="26.3" y1="30.0" x2="26.3" y2="36.1"></line><line x1="14.7" y1="30.0" x2="14.7" y2="37.9"></line><line x1="7.7" y1="30.0" x2="7.7" y2="37.8"></line><line x1="-3.0" y1="30.0" x2="-3.0" y2="39.9"></line><line x1="-11.1" y1="30.0" x2="-11.1" y2="41.0"></line><line x1="-23.2" y1="30.0" x2="-23.2" y2="39.0"></line><line x1="-32.6" y1="30.0" x2="-32.6" y2="40.2"></line><line x1="-45.0" y1="30.0" x2="-45.0" y2="38.8"></line><line x1="-51.7" y1="30.0" x2="-51.7" y2="39.6"></line><line x1="-64.2" y1="29.9" x2="-64.8" y2="37.9"></line><line x1="-72.5" y1="28.1" x2="-76.3" y2="38.2"></line><line x1="-79.0" y1="24.7" x2="-83.1" y2="30.6"></line><line x1="-84.7" y1="19.6" x2="-91.9" y2="25.9"></line><line x1="-90.8" y1="8.3" x2="-101.2" y2="11.3"></line><line x1="-91.9" y1="-2.5" x2="-99.1" y2="-3.1"></line><line x1="-91.3" y1="-6.6" x2="-98.4" y2="-8.2"></line><line x1="-87.8" y1="-15.4" x2="-95.9" y2="-20.3"></line><line x1="-77.3" y1="-25.8" x2="-82.7" y2="-34.8"></line><line x1="-73.2" y1="-27.8" x2="-77.0" y2="-37.4"></line></g>
+        <path d="M88.0,6.0 L90.5,7.0 L93.0,8.0 L95.5,9.0 L98.0,9.9 L100.5,10.6 L103.0,11.1 L105.5,11.3 L108.0,11.3 L110.5,11.0 L113.0,10.3 L115.5,9.4 L118.0,8.3 L120.5,6.9 L123.0,5.5 L125.5,3.9 L128.0,2.5 L130.5,1.1 L133.0,-0.0 L135.5,-0.9 L138.0,-1.4 L140.5,-1.6 L143.0,-1.3 L145.5,-0.6 L148.0,0.4 L150.5,1.9 L153.0,3.6 L155.5,5.5 L158.0,7.5 L160.5,9.5 L163.0,11.3 L165.5,13.0 L168.0,14.4 L170.5,15.3 L173.0,15.8 L175.5,15.7 L178.0,15.1 L180.5,14.0 L183.0,12.5 L185.5,10.5 L188.0,8.2 L190.5,5.8 L193.0,3.2 L195.5,0.8 L198.0,-1.4 L200.5,-3.3 L203.0,-4.8 L205.5,-5.7 L208.0,-6.0 L210.5,-5.7 L213.0,-4.7 L215.5,-3.1 L218.0,-1.0 L220.5,1.5 L223.0,4.4 L225.5,7.4 L228.0,10.4 L230.5,13.2 L233.0,15.8 L235.5,17.8 L238.0,19.3" fill="none" stroke="#A0E0EF" stroke-opacity=".7" stroke-width="2.2" stroke-linecap="round"></path>
+        <path d="M84.0,-10.0 L86.0,-9.4 L88.0,-8.8 L90.0,-8.2 L92.0,-7.6 L94.0,-7.1 L96.0,-6.7 L98.0,-6.3 L100.0,-6.1 L102.0,-6.0 L104.0,-6.0 L106.0,-6.2 L108.0,-6.6 L110.0,-7.1 L112.0,-7.8 L114.0,-8.5 L116.0,-9.4 L118.0,-10.3 L120.0,-11.3 L122.0,-12.2 L124.0,-13.1 L126.0,-14.0 L128.0,-14.7 L130.0,-15.3 L132.0,-15.7 L134.0,-15.9 L136.0,-15.9 L138.0,-15.7 L140.0,-15.3 L142.0,-14.7 L144.0,-13.8 L146.0,-12.8 L148.0,-11.7 L150.0,-10.4 L152.0,-9.1 L154.0,-7.8 L156.0,-6.5 L158.0,-5.3 L160.0,-4.3 L162.0,-3.4 L164.0,-2.7 L166.0,-2.3 L168.0,-2.1 L170.0,-2.2 L172.0,-2.6 L174.0,-3.3 L176.0,-4.3 L178.0,-5.5 L180.0,-6.8 L182.0,-8.4 L184.0,-10.0 L186.0,-11.7 L188.0,-13.3 L190.0,-14.9 L192.0,-16.4 L194.0,-17.6 L196.0,-18.6 L198.0,-19.3 L200.0,-19.7 L202.0,-19.8 L204.0,-19.5" fill="none" stroke="#A0E0EF" stroke-opacity=".45" stroke-width="1.6" stroke-linecap="round"></path>
+        <rect x="-92" y="-30" width="184" height="60" rx="30" fill="url(#abx-rb2)"></rect>
+        <rect x="-92" y="-30" width="184" height="60" rx="30" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="1.5"></rect>
+        <path d="M-50,2 C-25,-15 -6,16 19,-2 S43,12 53,-4" fill="none" stroke="#0b2340" stroke-opacity=".45" stroke-width="3" stroke-linecap="round"></path>
+        <rect x="-78" y="-23" width="124" height="14" rx="7" fill="url(#abx-rh)"></rect>
+      </g></g>
+    <g transform="translate(520 120)" filter="url(#abx-shadow)"><circle cx="24" cy="-40" r="17" fill="url(#abx-cs)"></circle><circle cx="24" cy="-40" r="17" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="18.6" cy="-46.5" rx="6.5" ry="3.7" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 18.6 -46.5)"></ellipse><circle cx="-14" cy="-34" r="18" fill="url(#abx-cs)"></circle><circle cx="-14" cy="-34" r="18" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="-19.8" cy="-40.8" rx="6.8" ry="4.0" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 -19.8 -40.8)"></ellipse><circle cx="-46" cy="-14" r="16" fill="url(#abx-cs)"></circle><circle cx="-46" cy="-14" r="16" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="-51.1" cy="-20.1" rx="6.1" ry="3.5" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 -51.1 -20.1)"></ellipse><circle cx="36" cy="-8" r="20" fill="url(#abx-cs)"></circle><circle cx="36" cy="-8" r="20" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="29.6" cy="-15.6" rx="7.6" ry="4.4" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 29.6 -15.6)"></ellipse><circle cx="0" cy="0" r="22" fill="url(#abx-cs)"></circle><circle cx="0" cy="0" r="22" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="-7.0" cy="-8.4" rx="8.4" ry="4.8" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 -7.0 -8.4)"></ellipse><circle cx="-30" cy="20" r="19" fill="url(#abx-cs)"></circle><circle cx="-30" cy="20" r="19" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="-36.1" cy="12.8" rx="7.2" ry="4.2" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 -36.1 12.8)"></ellipse><circle cx="54" cy="24" r="18" fill="url(#abx-cs)"></circle><circle cx="54" cy="24" r="18" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="48.2" cy="17.2" rx="6.8" ry="4.0" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 48.2 17.2)"></ellipse><circle cx="18" cy="28" r="21" fill="url(#abx-cs)"></circle><circle cx="18" cy="28" r="21" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="11.3" cy="20.0" rx="8.0" ry="4.6" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 11.3 20.0)"></ellipse></g>
+    <g transform="translate(118 200) rotate(-15)" filter="url(#abx-shadow)"><circle cx="0" cy="0" r="17" fill="url(#abx-cs)"></circle><circle cx="0" cy="0" r="17" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="-5.4" cy="-6.5" rx="6.5" ry="3.7" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 -5.4 -6.5)"></ellipse><circle cx="31" cy="3" r="17" fill="url(#abx-cs)"></circle><circle cx="31" cy="3" r="17" fill="none" stroke="#ffffff" stroke-opacity=".3"></circle><ellipse cx="25.6" cy="-3.5" rx="6.5" ry="3.7" fill="#ffffff" fill-opacity=".55" transform="rotate(-30 25.6 -3.5)"></ellipse></g>
+  </svg>
+    <div class="ab-herotx">
+      <span class="ab-eyebrow">SCH · CLINICAL MICROBIOLOGY</span>
+      <h1 class="ab-title">Antibio<span class="ab-title-it">gram</span></h1>
+      <span class="ab-rule" aria-hidden="true"></span>
+    </div>
+    <nav class="ab-tabs" role="tablist" aria-label="หน้า">
+      <button type="button" role="tab" data-page="overview" aria-selected="true"><svg class="ab-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11.5 12 4l9 7.5"></path><path d="M5.5 10v9.5h4.5v-5.5h4v5.5h4.5V10"></path></svg>หน้าหลัก</button>
+      <button type="button" role="tab" data-page="detail" aria-selected="false"><svg class="ab-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.5"></circle><circle cx="9" cy="9.5" r="1.6"></circle><circle cx="15" cy="9.5" r="1.6"></circle><circle cx="12" cy="15" r="1.6"></circle><circle cx="12" cy="15" r="3.6" stroke-dasharray="2 2"></circle></svg>ความไวต่อยา รายสิ่งส่งตรวจ</button>
+      <button type="button" role="tab" data-page="predict" aria-selected="false"><svg class="ab-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 19.5h17"></path><path d="M4.5 16 9 11.5l3.5 3L19 8"></path><path d="M15 8h4v4"></path></svg>พยากรณ์การดื้อยา</button>
+    </nav>
+  </header>
+
+  <div class="ab-controls" id="filters">
+    <div class="ab-seg" role="group" aria-label="ปี">
+      <button type="button" data-year="2024" aria-pressed="false">ปี 2024</button>
+      <button type="button" data-year="2025" aria-pressed="false">ปี 2025</button>
+      <button type="button" data-year="2026" aria-pressed="true">ปี 2026</button>
+    </div>
+    <select class="dash-select" id="period" data-draw="period" aria-label="ช่วงเวลา" data-source="ast"></select>
+    <label class="ab-check" for="hide-low"><input type="checkbox" id="hide-low"> ซ่อนเชื้อที่ n &lt; 30 isolates</label>
+  </div>
+
+  <section class="ab-page" id="overview" role="tabpanel">
+    <h2 class="ab-bighead" id="org-by-spec-head">Organism by Specimen types</h2>
+    <div class="ab-legend">
+      <span><span class="ab-badge ph ph-esbl">ESBL</span> Extended-spectrum β-lactamase producer</span>
+      <span><span class="ab-badge ph ph-mrsa">MRSA</span><span class="ab-badge ph ph-mrsa">MRSE</span> Methicillin-resistant <i>S. aureus</i> / <i>S. epidermidis</i></span>
+      <span><span class="ab-badge ph ph-cre">CRE</span> Carbapenem-resistant Enterobacterales</span>
+      <span><span class="ab-badge ph ph-mdr">MDR</span> Multidrug-resistant (non-susceptible to ≥ 1 agent in ≥ 3 antimicrobial categories)</span>
+    </div>
+    <div class="ab-ov ab-ov43" data-draw="overview" data-source="iso resist spec_totals inferred inferred_spec"></div>
+
+    <section class="ab-sec" id="forecast">
+      <h2>Antimicrobial Resistance Trends, 2025 → 2026, with 2027 Projection</h2>
+      <p class="ab-muted" style="margin:0;max-width:80ch">รวมทุกสิ่งส่งตรวจ ใช้เฉพาะคู่เชื้อ–ยาที่ทดสอบอย่างน้อย 10 isolates ในแต่ละปี ค่าคาดการณ์ 2027 ต่อเส้นตรงจากสองปี (2026 + ส่วนต่าง 2025→2026) จึงใช้เป็นสัญญาณเตือนเท่านั้น ไม่ใช่ค่าพยากรณ์ทางสถิติ</p>
+      <div class="ab-fc">
+        <div class="ab-ovc" id="fc-drop-card">
+          <div class="ab-ovh"><h3>แนวโน้มการดื้อยา</h3><span class="tot">8 อันดับ</span></div>
+          <select class="dash-select ab-fcsel" id="fc-drop-org" data-draw="fc-drop-org" aria-label="เลือกเชื้อ" data-source="forecast"></select>
+          <div class="ab-fcwrap" data-draw="fc-drop" data-source="forecast"></div>
+        </div>
+        <div class="ab-ovc" id="fc-org-card">
+          <div class="ab-ovh"><h3>การเลือกใช้ยาตามเชื้อ</h3></div>
+          <select class="dash-select ab-fcsel" id="fc-org" data-draw="fc-org" aria-label="เลือกเชื้อ" data-source="forecast"></select>
+          <div class="ab-fcwrap" data-draw="fc-table" data-source="forecast"></div>
+          <div class="ab-legend">
+            <span><span class="ab-badge b-ok">ใช้ได้</span> คาดการณ์ ≥ 80%</span>
+            <span><span class="ab-badge b-warn">เฝ้าระวัง</span> 60–79%</span>
+            <span><span class="ab-badge b-bad">ไม่แนะนำ</span> &lt; 60% (ไม่ควรเป็นยาเริ่มต้นแบบ empiric)</span>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="ab-sec" id="broad">
+      <h2>Broad-Spectrum Agents: % Susceptible by Specimen Type</h2>
+      <div class="ab-seg" role="group" aria-label="สิ่งส่งตรวจสำหรับยา Broad spectrum">
+        <button type="button" data-bspec="Blood" aria-pressed="true">Blood</button>
+        <button type="button" data-bspec="Sputum" aria-pressed="false">Sputum</button>
+        <button type="button" data-bspec="Urine" aria-pressed="false">Urine</button>
+        <button type="button" data-bspec="Stool" aria-pressed="false">Stool</button>
+        <button type="button" data-bspec="Swab" aria-pressed="false">Swab/Pus</button>
+        <button type="button" data-bspec="Body Fluid" aria-pressed="false">Body Fluid</button>
+        <button type="button" data-bspec="Tissue" aria-pressed="false">Tissue</button>
+      </div>
+      <div class="ab-ovc">
+        <div class="ab-bk" data-draw="broad" data-source="broad"></div>
+        <div class="ab-legend">
+          <span><span class="ab-sw" style="background:var(--bd-green)"></span>≥ 80% ใช้ได้ดี</span>
+          <span><span class="ab-sw" style="background:var(--bd-yellow)"></span>60–79% เฝ้าระวัง</span>
+          <span><span class="ab-sw" style="background:var(--bd-red)"></span>&lt; 60% ไม่แนะนำเป็นยาเริ่มต้น</span>
+          <span><span class="ab-sw" style="background:var(--cds-chart-grid)"></span>ส่วนที่ไม่ไว</span>
+          <span>วงจาง = ทดสอบน้อยกว่า 10 ตัว</span>
+        </div>
+      </div>
+      <p class="ab-muted" style="margin:0;max-width:80ch">วงหนึ่งวงคือยาหนึ่งตัว ส่วนที่มีสีคือสัดส่วนเชื้อที่ยังไวต่อยา (ตัวเลขกลางวง) เรียงจากยาที่ได้ผลดีที่สุด % ความไวนับรวมทุกเชื้อที่ทดสอบยานั้นในสิ่งส่งตรวจ ตามปีและช่วงเวลาที่เลือกด้านบน</p>
+    </section>
+  </section>
+
+  <section class="ab-page" id="detail" role="tabpanel" hidden="">
+    <div class="ab-seg ab-specs" role="group" aria-label="สิ่งส่งตรวจ">
+      <button type="button" data-spec="Blood" aria-pressed="true">Blood <span class="ab-cnt" data-draw="speccount" data-spec="Blood"></span></button>
+      <button type="button" data-spec="Sputum" aria-pressed="false">Sputum <span class="ab-cnt" data-draw="speccount" data-spec="Sputum"></span></button>
+      <button type="button" data-spec="Urine" aria-pressed="false">Urine <span class="ab-cnt" data-draw="speccount" data-spec="Urine"></span></button>
+      <button type="button" data-spec="Stool" aria-pressed="false">Stool <span class="ab-cnt" data-draw="speccount" data-spec="Stool"></span></button>
+      <button type="button" data-spec="Swab" aria-pressed="false">Swab/Pus <span class="ab-cnt" data-draw="speccount" data-spec="Swab"></span></button>
+      <button type="button" data-spec="Body Fluid" aria-pressed="false">Body Fluid <span class="ab-cnt" data-draw="speccount" data-spec="Body Fluid"></span></button>
+      <button type="button" data-spec="Tissue" aria-pressed="false">Tissue <span class="ab-cnt" data-draw="speccount" data-spec="Tissue"></span></button>
+    </div>
+
+
+    <section class="ab-sec" id="heatmap">
+      <h2>Cumulative Antibiogram: % Susceptible by Organism and Antimicrobial Agent</h2>
+      <div class="ab-legend">
+        <span><span class="ab-sw s-hi"></span>≥ 80%</span>
+        <span><span class="ab-sw s-mid"></span>60–79%</span>
+        <span><span class="ab-sw s-lo"></span>&lt; 60%</span>
+        <span>ตัวเลขเล็ก = จำนวนเชื้อที่ทดสอบ (n) · ช่องว่าง = ไม่ได้ทดสอบ · กดชื่อเชื้อเพื่อดูแนวโน้มรายช่วงเวลา</span>
+      </div>
+      <div class="ab-wrap" data-draw="heat" data-source="abg iso inferred"></div>
+    </section>
+
+    <section class="ab-sec" id="resist-guide">
+    </section>
+
+    <div class="ab-grid2">
+      <section class="ab-sec" id="trend">
+        <h2>แนวโน้มความไวรายช่วงเวลา</h2>
+        <div class="ab-wrap" data-draw="trend" data-source="abg iso"></div>
+        <div class="ab-howto" id="trend-howto">
+          <b>วิธีอ่าน</b>
+          <ol>
+            <li>กดชื่อเชื้อในตารางด้านบน การ์ดจะแสดงเชื้อนั้นในสิ่งส่งตรวจที่เลือก ทุกครึ่งปีตั้งแต่ H2/24 ถึง H2/26 โดยไม่ขึ้นกับปีที่เลือกด้านบน</li>
+            <li>แต่ละแถวคือยาหนึ่งตัว แต่ละคอลัมน์คือครึ่งปี: H1 = ม.ค.–มิ.ย., H2 = ก.ค.–ธ.ค. และตัวเลขหลัง / คือปี ค.ศ. (H1/25 = ม.ค.–มิ.ย. 2025) H2/24 มีข้อมูลเฉพาะ ต.ค.–ธ.ค. 2024 ตัวเลข n ใต้หัวคอลัมน์คือจำนวน isolates ของครึ่งปีนั้น</li>
+            <li>ตัวเลขในช่องคือ % ความไว สีใช้เกณฑ์เดียวกับตารางด้านบน ช่องว่างคือไม่ได้ทดสอบหรือไม่พบเชื้อในช่วงนั้น ชี้ที่ช่องเพื่อดูจำนวนที่ไว/ที่ทดสอบ</li>
+            <li>อ่านแนวโน้มจากซ้ายไปขวา ถ้าสีเปลี่ยนจากน้ำเงินเป็นแดงอ่อนหรือแดงเข้ม แปลว่าความไวลดลง สองคอลัมน์ท้าย "รวม 2025" และ "รวม 2026" รวมทุกไฟล์ในปีนั้น ใช้เทียบปีต่อปีได้ดีกว่ารายช่วง</li>
+            <li>ช่วงที่ n ใต้หัวคอลัมน์น้อย (โดยเฉพาะต่ำกว่า 10) % อาจขึ้นลงมากจากเชื้อเพียง 1–2 isolates ช่องที่ทดสอบน้อยกว่า 10 ตัวแสดงตัวเลขแบบบาง</li>
+          </ol>
+        </div>
+      </section>
+      <section class="ab-sec" id="top-orgs">
+        <h2>เชื้อที่พบบ่อย 10 อันดับแรก</h2>
+        <div class="ab-bars" data-draw="top" data-source="iso"></div>
+      </section>
+    </div>
+  </section>
+
+
+  <section class="ab-page" id="predict" role="tabpanel" hidden="">
+    <p class="ab-take" id="p-take">ใน <b data-draw="p-l-spec">—</b> ยาที่มีแนวโน้มดื้อเพิ่มเร็วที่สุดคือ <b data-draw="p-l-abx">—</b> ใน <i data-draw="p-l-org">—</i> เพิ่มขึ้น <b data-draw="p-l-slope">—</b> จุดต่อปี และคาดว่าในปี 2027 เชื้อนี้จะไม่ไวต่อยานี้ <b data-draw="p-l-r27">—</b></p>
+    <div class="ab-pctl" id="p-controls">
+      <select class="dash-select" id="p-spec" aria-label="สิ่งส่งตรวจ">
+        <option value="ALL">ทุกสิ่งส่งตรวจ</option>
+        <option value="Blood">Blood</option>
+        <option value="Sputum">Sputum</option>
+        <option value="Urine">Urine</option>
+        <option value="Stool">Stool</option>
+        <option value="Swab">Swab/Pus</option>
+        <option value="Body Fluid">Body Fluid</option>
+        <option value="Tissue">Tissue</option>
+      </select>
+      <select class="dash-select" id="p-org" data-draw="p-org" aria-label="เชื้อ" data-source="resist_fc"></select>
+    </div>
+    <div class="ab-fc">
+      <div class="ab-ovc" id="p-chart-card">
+        <div class="ab-ovh"><h3>%Resistant by half-year, with prediction to 2027</h3></div>
+        <div class="ab-pc" data-draw="p-chart" data-source="resist_fc"></div>
+        <div class="ab-legend"><span>● จุดทึบ = ข้อมูลจริง (ขนาดตามจำนวนที่ทดสอบ)</span><span>○ จุดโปร่ง = ค่าพยากรณ์ H1/27 และ H2/27</span><span>เส้นประแดง = เกณฑ์ดื้อ 20% (ไวต่ำกว่า 80%)</span></div>
+      </div>
+      <div class="ab-ovc" id="p-table-card">
+        <div class="ab-ovh"><h3>Projected Resistance by Antimicrobial Agent</h3><span class="tot">กดแถวเพื่อดูกราฟ</span></div>
+        <div class="ab-fcwrap" data-draw="p-table" data-source="resist_fc"></div>
+        <div class="ab-legend">
+          <span><span class="ab-badge b-ok">ใช้ได้</span> คาดดื้อ ≤ 20%</span>
+          <span><span class="ab-badge b-warn">เฝ้าระวัง</span> 21–40%</span>
+          <span><span class="ab-badge b-bad">ไม่แนะนำ</span> &gt; 40%</span>
+        </div>
+      </div>
+    </div>
+    <section class="ab-sec" id="p-top-sec">
+      <h2>Top 10 Agents with Increasing Resistance Trend (All Organisms)</h2>
+      <div class="ab-ovc"><div class="ab-fcwrap" data-draw="p-top" data-source="resist_fc"></div></div>
+    </section>
+    <div class="ab-howto" id="p-howto">
+      <b>วิธีคำนวณและวิธีอ่าน</b>
+      <ol>
+        <li>ใช้ข้อมูลทั้ง 3 ปี แบ่งเป็น 5 ครึ่งปี: H2/24 (มีเฉพาะ ต.ค.–ธ.ค.), H1/25, H2/25, H1/26, H2/26 แต่ละจุดคือ % ไม่ไว = (จำนวนที่ทดสอบ − จำนวนที่ไว) ÷ จำนวนที่ทดสอบ</li>
+        <li>ลากเส้นตรงที่เข้ากับจุดทั้งหมดดีที่สุด (weighted linear regression) โดยครึ่งปีที่ทดสอบเชื้อมากมีน้ำหนักมากกว่า แล้วต่อเส้นไปถึงปี 2027 ค่า "คาด 2027" คือจุดกลางปี 2027 บนเส้นนี้</li>
+        <li>"แนวโน้ม/ปี" คือความชันของเส้น เช่น +5 แปลว่า % ดื้อเพิ่มประมาณ 5 จุดต่อปี ค่าติดลบแปลว่าดื้อน้อยลง</li>
+        <li>คำนวณเฉพาะคู่เชื้อ–ยาที่มีข้อมูลอย่างน้อย 3 ครึ่งปี (ครึ่งปีละทดสอบ ≥ 5 ตัว) และทดสอบรวม ≥ 30 ตัว</li>
+        <li>เป็นการต่อเส้นแนวโน้มจากข้อมูล 2 ปีครึ่ง ไม่ได้รวมปัจจัยอื่น เช่น นโยบายการใช้ยาหรือการระบาด ใช้เป็นสัญญาณเตือนเพื่อวางแผน ไม่ใช่ค่าที่แน่นอน</li>
+      </ol>
+    </div>
+  </section>
+
+  <details class="ab-notes" id="notes">
+    <summary class="ab-muted">วิธีคำนวณและข้อสังเกตของข้อมูล</summary>
+    <ul class="ab-muted">
+      <li>% ความไว = จำนวนเชื้อที่ไว (S) ÷ จำนวนเชื้อที่นำมาทดสอบยานั้น × 100 ค่า "รวมทั้งปี" รวมจำนวน S และจำนวนที่ทดสอบของทุกไฟล์ในปีเดียวกันก่อนหาร (ไม่ใช่ค่าเฉลี่ยของ %)</li>
+      <li>ทุกปีแบ่งเป็นครึ่งปีเหมือนกัน: H1 = ม.ค.–มิ.ย., H2 = ก.ค.–ธ.ค. ปี 2025 รวมไฟล์ ม.ค.–มี.ค. กับ เม.ย.–มิ.ย. เป็น H1 (รวมจำนวนที่ทดสอบและจำนวนที่ไว แล้วคิด % ใหม่) ปี 2024 มีเฉพาะไฟล์ ต.ค.–ธ.ค. จึงเป็น H2/24 ที่มีข้อมูลแค่ 3 เดือน</li>
+      <li>ไฟล์ ม.ค.–มิ.ย. 2026 มีแผ่น "Unidentified" ที่เหมือนแผ่น Blood ทุกแถว จึงไม่ได้นับซ้ำ ชื่อเชื้อบางชื่อในไฟล์นี้ถูกตัดสั้น (เช่น Streptococcus pyogenes(Strept, Salmonella group D (Non) จึงเติมเป็นชื่อเต็ม</li>
+      <li>ชื่อเชื้อที่ต่างกันแค่ช่องว่าง (เช่น Escherichia coli(ESBL) กับ Escherichia coli (ESBL)) รวมเป็นแถวเดียว โดยรวมจำนวน isolates จำนวนที่ทดสอบ และจำนวนที่ไว</li>
+      <li>ช่วงเวลายึดตามชื่อไฟล์ เพราะวันที่ในหัวรายงานบางแผ่นไม่ตรงกับชื่อไฟล์ (เช่น ไฟล์ Oct–Dec 2024 ระบุ 1 ต.ค.–31 ธ.ค. 2023 และไฟล์ Jul–Dec 2025 แผ่นอื่นนอกจาก Blood ระบุปี 2024) ควรตรวจกับระบบ LIS อีกครั้ง</li>
+      <li>แผ่น "Tissue Fluid" ในไฟล์ ม.ค.–มี.ค. 2025 นับเป็น Tissue และไม่ได้ใช้แผ่น "All" เพราะซ้ำกับรายสิ่งส่งตรวจ</li>
+      <li>รวมชื่อที่สะกดต่างกันให้เป็นชื่อเดียว เช่น Cetriaxone → Ceftriaxone, Fosmycin → Fosfomycin, Klebsiella pneumoniae ssp pneu → ssp pneumoniae</li>
+      <li>ป้ายดื้อยา (ESBL, CRE, MRSA, MRSE, MDR) อ่านจากชื่อเชื้อในไฟล์ต้นฉบับ ชื่อเชื้อแยกตามที่ไฟล์รายงาน เช่น Escherichia coli และ Escherichia coli (ESBL) เป็นคนละแถว</li>
+      <li>ตามแนวทาง CLSI M39 ค่า % ความไวที่มีจำนวนเชื้อน้อยกว่า 30 isolates ควรแปลผลอย่างระมัดระวัง ช่องที่ n &lt; 10 แสดงตัวเลขแบบบาง</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+  dash.calc('abg', {
+    title: '% ความไว ราย period และรวมทั้งปี',
+    description: 'รวมจำนวนเชื้อที่ไว (S) และจำนวนที่ทดสอบ ตามปี ช่วงเวลา สิ่งส่งตรวจ เชื้อ และยา โดย period = ALL คือรวมทุกไฟล์ในปีนั้น',
+    inputs: ['ast'],
+    fn: (ast) => {
+      const m = new Map();
+      for (const r of ast) {
+        const t = +r.tested, s = +r.susceptible;
+        for (const p of [r.period, 'ALL']) {
+          const key = [r.year, p, r.specimen, r.organism, r.antibiotic].join('|');
+          let o = m.get(key);
+          if (!o) { o = { key, year: r.year, period: p, specimen: r.specimen, organism: r.organism, antibiotic: r.antibiotic, tested: 0, susceptible: 0 }; m.set(key, o); }
+          o.tested += t; o.susceptible += s;
+        }
+      }
+      return [...m.values()].map((o) => ({ ...o, pct: Math.round(100 * o.susceptible / o.tested) }));
+    },
+  });
+
+  dash.calc('iso', {
+    title: 'จำนวน isolates ต่อเชื้อ',
+    description: 'จำนวนเชื้อที่แยกได้ ตามปี ช่วงเวลา สิ่งส่งตรวจ และเชื้อ โดย period = ALL คือรวมทุกไฟล์ในปีนั้น phenotype อ่านจากวงเล็บท้ายชื่อเชื้อ (ESBL, CRE, MDR, MRSA, MRSE)',
+    inputs: ['isolates'],
+    fn: (isolates) => {
+      const m = new Map();
+      for (const r of isolates) {
+        for (const p of [r.period, 'ALL']) {
+          const key = [r.year, p, r.specimen, r.organism].join('|');
+          let o = m.get(key);
+          if (!o) {
+            const ph = (r.organism.match(/\((ESBL|CRE|MDR|MRSA|MRSE)\)/) || [])[1] || '';
+            o = { key, year: r.year, period: p, specimen: r.specimen, organism: r.organism, phenotype: ph, isolates: 0 }; m.set(key, o);
+          }
+          o.isolates += +r.isolates;
+        }
+      }
+      return [...m.values()];
+    },
+  });
+
+  dash.calc('spec_totals', {
+    title: 'สรุปต่อสิ่งส่งตรวจ',
+    description: 'จำนวน isolates รวม จำนวนชนิดเชื้อ และจำนวนยาที่ทดสอบ ตามปี ช่วงเวลา และสิ่งส่งตรวจ โดย specimen = ALL คือรวมทุกสิ่งส่งตรวจ',
+    inputs: ['isolates', 'ast'],
+    fn: (isolates, ast) => {
+      const m = new Map();
+      const get = (y, p, s) => {
+        const key = [y, p, s].join('|');
+        if (!m.has(key)) m.set(key, { key, year: y, period: p, specimen: s, isolates: 0, orgSet: new Set(), abxSet: new Set() });
+        return m.get(key);
+      };
+      for (const r of isolates) for (const p of [r.period, 'ALL']) for (const s of [r.specimen, 'ALL']) { const o = get(r.year, p, s); o.isolates += +r.isolates; o.orgSet.add(r.organism); }
+      for (const r of ast) for (const p of [r.period, 'ALL']) for (const s of [r.specimen, 'ALL']) get(r.year, p, s).abxSet.add(r.antibiotic);
+      return [...m.values()].map(({ orgSet, abxSet, ...o }) => ({ ...o, organisms: orgSet.size, antibiotics: abxSet.size }));
+    },
+  });
+
+  dash.calc('forecast', {
+    title: 'แนวโน้ม %S 2025→2026 และคาดการณ์ 2027',
+    description: 'รวมทุกสิ่งส่งตรวจต่อเชื้อ×ยา เฉพาะที่ทดสอบ ≥ 10 isolates ทั้งปี 2025 และ 2026 คาดการณ์ 2027 = %S 2026 + (2026 − 2025) จำกัดไว้ 0–100',
+    inputs: ['ast'],
+    fn: (ast) => {
+      const m = new Map();
+      for (const r of ast) {
+        if (r.year !== '2025' && r.year !== '2026') continue;
+        const key = r.organism + '|' + r.antibiotic;
+        if (!m.has(key)) m.set(key, { key, organism: r.organism, antibiotic: r.antibiotic, t2025: 0, s2025: 0, t2026: 0, s2026: 0 });
+        const o = m.get(key);
+        o['t' + r.year] += +r.tested; o['s' + r.year] += +r.susceptible;
+      }
+      const out = [];
+      for (const o of m.values()) {
+        if (o.t2025 < 10 || o.t2026 < 10) continue;
+        const p2025 = Math.round(100 * o.s2025 / o.t2025), p2026 = Math.round(100 * o.s2026 / o.t2026);
+        const change = p2026 - p2025;
+        const p2027 = Math.max(0, Math.min(100, p2026 + change));
+        out.push({ key: o.key, organism: o.organism, antibiotic: o.antibiotic, n2025: o.t2025, p2025, n2026: o.t2026, p2026, change, p2027, status: p2027 >= 80 ? 'ใช้ได้' : p2027 >= 60 ? 'เฝ้าระวัง' : 'ไม่แนะนำ' });
+      }
+      return out;
+    },
+  });
+
+  dash.calc('inferred', {
+    title: 'ป้ายดื้อยาที่แปลผลจากความไว',
+    description: 'ต่อปี ช่วงเวลา สิ่งส่งตรวจ และเชื้อ: ESBL? CRE? MRSA? MRCoNS? VRE? CRAB? CRPA? จากจำนวนที่ไม่ไว (tested − susceptible) ของยาตัวชี้วัด โดยเลือกยาที่ไม่ไวมากที่สุด ไม่แสดงป้ายที่ชื่อเชื้อระบุไว้แล้ว',
+    inputs: ['ast'],
+    fn: (ast) => {
+      const pool = new Map();
+      for (const r of ast) for (const p of [r.period, 'ALL']) {
+        const k = [r.year, p, r.specimen, r.organism].join('|');
+        if (!pool.has(k)) pool.set(k, { year: r.year, period: p, specimen: r.specimen, organism: r.organism, drugs: new Map() });
+        const d = pool.get(k).drugs; const o = d.get(r.antibiotic) || { t: 0, s: 0 };
+        o.t += +r.tested; o.s += +r.susceptible; d.set(r.antibiotic, o);
+      }
+      const ENTERO = /^(Escherichia|Klebsiella|Enterobacter|Citrobacter|Proteus|Morganella|Providencia|Serratia|Salmonella|Shigella|Edwardsiella|Plesiomonas|Raoultella|Hafnia|Pantoea|Cronobacter)/;
+      const AMPC = /^(Enterobacter|Citrobacter freundii|Serratia|Morganella|Providencia|Hafnia)/;
+      const PROTEEAE = /^(Proteus|Morganella|Providencia)/;
+      const G3 = ['Ceftriaxone', 'Ceftriaxone (Non meningitis)', 'Ceftriaxone (Other)', 'Cefotaxime', 'Cefotaxime (Cafaran)', 'Cefotaxime (Other)', 'Ceftazidime'];
+      const CARB = ['Ertapenem', 'Imipenem', 'Meropenem', 'Doripenem'];
+      const out = [];
+      for (const g of pool.values()) {
+        const o = g.organism, named = (o.match(/\((ESBL|CRE|MDR|MRSA|MRSE)\)/) || [])[1] || '';
+        const rules = [];
+        if (ENTERO.test(o)) {
+          if (named !== 'ESBL' && named !== 'CRE') rules.push([AMPC.test(o) ? 'ESBL/AmpC?' : 'ESBL?', G3]);
+          if (named !== 'CRE') rules.push(['CRE?', PROTEEAE.test(o) ? CARB.filter((x) => x !== 'Imipenem') : CARB]);
+        } else if (/^Staphylococcus aureus/.test(o)) { if (named !== 'MRSA') rules.push(['MRSA?', ['Oxacillin']]); }
+        else if (/^Staphylococcus/.test(o)) { if (named !== 'MRSE') rules.push(['MRCoNS?', ['Oxacillin']]); }
+        else if (/^Enterococcus/.test(o)) rules.push(['VRE?', ['Vancomycin']]);
+        else if (/^Acinetobacter baumannii/.test(o)) rules.push(['CRAB?', ['Imipenem', 'Meropenem', 'Doripenem']]);
+        else if (/^Pseudomonas aeruginosa/.test(o)) rules.push(['CRPA?', ['Imipenem', 'Meropenem', 'Doripenem']]);
+        for (const [flag, drugs] of rules) {
+          let best = null;
+          for (const dn of drugs) { const d = g.drugs.get(dn); if (d && d.t > 0 && (!best || d.t - d.s > best.r)) best = { drug: dn, r: d.t - d.s, t: d.t }; }
+          if (best && best.r > 0) {
+            const key = [g.year, g.period, g.specimen, o, flag].join('|');
+            out.push({ key, year: g.year, period: g.period, specimen: g.specimen, organism: o, flag, drug: best.drug, nonsusceptible: best.r, tested: best.t });
+          }
+        }
+      }
+      return out;
+    },
+  });
+
+  dash.calc('inferred_spec', {
+    title: 'ป้ายดื้อยาที่แปลผลจากความไว ต่อสิ่งส่งตรวจ',
+    description: 'ผลรวมจำนวนที่ไม่ไวต่อยาตัวชี้วัด ของทุกเชื้อในสิ่งส่งตรวจ แยกตามชนิดป้าย',
+    inputs: ['inferred'],
+    fn: (inferred) => {
+      const m = new Map();
+      for (const r of inferred) {
+        const key = [r.year, r.period, r.specimen, r.flag].join('|');
+        if (!m.has(key)) m.set(key, { key, year: r.year, period: r.period, specimen: r.specimen, flag: r.flag, nonsusceptible: 0 });
+        m.get(key).nonsusceptible += r.nonsusceptible;
+      }
+      return [...m.values()];
+    },
+  });
+
+  dash.calc('resist_fc', {
+    title: 'พยากรณ์ % ไม่ไว (ดื้อ) ถึงปี 2027',
+    description: 'ต่อสิ่งส่งตรวจ (ALL = รวมทุกสิ่งส่งตรวจ) × เชื้อ × ยา: % ไม่ไว รายครึ่งปี H2/24–H2/26 แล้วหาเส้นตรงแบบถ่วงน้ำหนักด้วยจำนวนที่ทดสอบ ต่อเส้นไปกลางปี 2027 ใช้เฉพาะคู่ที่มี ≥ 3 ครึ่งปี (ครึ่งปีละ ≥ 5) และทดสอบรวม ≥ 30',
+    inputs: ['ast'],
+    fn: (ast) => {
+      const HALVES = ['2024|H2', '2025|H1', '2025|H2', '2026|H1', '2026|H2'];
+      const X = [2024.75, 2025.25, 2025.75, 2026.25, 2026.75];
+      const COL = ['h2_2024', 'h1_2025', 'h2_2025', 'h1_2026', 'h2_2026'];
+      const m = new Map();
+      for (const r of ast) {
+        const hi = HALVES.indexOf(r.year + '|' + r.period);
+        if (hi < 0) continue;
+        for (const s of [r.specimen, 'ALL']) {
+          const key = [s, r.organism, r.antibiotic].join('|');
+          if (!m.has(key)) m.set(key, { key, specimen: s, organism: r.organism, antibiotic: r.antibiotic, t: [0, 0, 0, 0, 0], s: [0, 0, 0, 0, 0] });
+          const g = m.get(key); g.t[hi] += +r.tested; g.s[hi] += +r.susceptible;
+        }
+      }
+      const out = [];
+      for (const g of m.values()) {
+        const idx = [0, 1, 2, 3, 4].filter((i) => g.t[i] >= 5);
+        const total = g.t.reduce((a, b) => a + b, 0);
+        if (idx.length < 3 || total < 30) continue;
+        let sw = 0, sx = 0, sy = 0;
+        const y = (i) => 100 * (g.t[i] - g.s[i]) / g.t[i];
+        for (const i of idx) { sw += g.t[i]; sx += g.t[i] * X[i]; sy += g.t[i] * y(i); }
+        const mx = sx / sw, my = sy / sw;
+        let num = 0, den = 0;
+        for (const i of idx) { num += g.t[i] * (X[i] - mx) * (y(i) - my); den += g.t[i] * (X[i] - mx) ** 2; }
+        const slope = den > 0 ? num / den : 0;
+        const at = (x) => Math.max(0, Math.min(100, my + slope * (x - mx)));
+        const t26 = g.t[3] + g.t[4], s26 = g.s[3] + g.s[4];
+        const r2027 = Math.round(at(2027.5));
+        const row = { key: g.key, specimen: g.specimen, organism: g.organism, antibiotic: g.antibiotic, n_total: total, n_halves: idx.length,
+          r2026: t26 > 0 ? Math.round(100 * (t26 - s26) / t26) : null, slope: Math.round(slope * 10) / 10 || 0, r2027,
+          fit_start: Math.round(at(X[0]) * 10) / 10, fit_h1_2027: Math.round(at(2027.25)), fit_h2_2027: Math.round(at(2027.75)),
+          status: r2027 <= 20 ? 'ใช้ได้' : r2027 <= 40 ? 'เฝ้าระวัง' : 'ไม่แนะนำ' };
+        COL.forEach((c, i) => { row['r_' + c] = g.t[i] > 0 ? Math.round(100 * (g.t[i] - g.s[i]) / g.t[i]) : null; row['n_' + c] = g.t[i]; });
+        out.push(row);
+      }
+      return out;
+    },
+  });
+
+  dash.calc('broad', {
+    title: '% ความไวของยา Broad spectrum ต่อสิ่งส่งตรวจ',
+    description: 'รวมทุกเชื้อที่ทดสอบยานั้น ต่อปี ช่วงเวลา (ALL = ทั้งปี) และสิ่งส่งตรวจ เฉพาะยา Broad spectrum: Carbapenem, β-lactam/β-lactamase inhibitor, Cephalosporin รุ่น 3–4, Fluoroquinolone, Tigecycline และ Colistin',
+    inputs: ['ast'],
+    fn: (ast) => {
+      const GROUP = {
+        'Ertapenem': 'Carbapenem', 'Imipenem': 'Carbapenem', 'Meropenem': 'Carbapenem', 'Doripenem': 'Carbapenem',
+        'Piperacillin/Tazobactam': 'β-lactam/β-lactamase inhibitor', 'Cefoperazone/Sulbactam': 'β-lactam/β-lactamase inhibitor', 'Ceftazidime/Avibactam': 'β-lactam/β-lactamase inhibitor',
+        'Ceftriaxone': 'Cephalosporin รุ่น 3–4', 'Ceftazidime': 'Cephalosporin รุ่น 3–4', 'Cefepime': 'Cephalosporin รุ่น 3–4',
+        'Ciprofloxacin': 'Fluoroquinolone', 'Levofloxacin': 'Fluoroquinolone', 'Moxifloxacin': 'Fluoroquinolone', 'Sitafloxacin': 'Fluoroquinolone',
+        'Tigecycline': 'ยาสำรองสุดท้าย', 'Colistin': 'ยาสำรองสุดท้าย',
+      };
+      const m = new Map();
+      for (const r of ast) {
+        const g = GROUP[r.antibiotic];
+        if (!g) continue;
+        for (const p of [r.period, 'ALL']) {
+          const key = [r.year, p, r.specimen, r.antibiotic].join('|');
+          if (!m.has(key)) m.set(key, { key, year: r.year, period: p, specimen: r.specimen, group: g, antibiotic: r.antibiotic, tested: 0, susceptible: 0 });
+          const o = m.get(key); o.tested += +r.tested; o.susceptible += +r.susceptible;
+        }
+      }
+      return [...m.values()].map((o) => ({ ...o, pct: Math.round(100 * o.susceptible / o.tested) }));
+    },
+  });
+
+  dash.calc('resist', {
+    title: 'จำนวนเชื้อดื้อยาตามชนิดการดื้อ',
+    description: 'จำนวน isolates ที่ชื่อเชื้อในไฟล์ระบุ ESBL, CRE, MDR, MRSA หรือ MRSE ตามปี ช่วงเวลา และสิ่งส่งตรวจ โดย phenotype = ANY คือรวมทุกชนิดการดื้อ และ specimen = ALL คือรวมทุกสิ่งส่งตรวจ',
+    inputs: ['isolates'],
+    fn: (isolates) => {
+      const m = new Map();
+      for (const r of isolates) {
+        const ph = (r.organism.match(/\((ESBL|CRE|MDR|MRSA|MRSE)\)/) || [])[1];
+        if (!ph) continue;
+        for (const p of [r.period, 'ALL']) for (const s of [r.specimen, 'ALL']) for (const f of [ph, 'ANY']) {
+          const key = [r.year, p, s, f].join('|');
+          if (!m.has(key)) m.set(key, { key, year: r.year, period: p, specimen: s, phenotype: f, isolates: 0 });
+          m.get(key).isolates += +r.isolates;
+        }
+      }
+      return [...m.values()];
+    },
+  });
+</script>
+
+<script>
+  window.ABG = (() => {
+    const S = { year: '2026', spec: 'Blood', period: 'ALL', org: null, hideLow: false, page: 'overview', fcOrg: null, dropOrg: '', pSpec: 'ALL', pOrg: null, pAbx: null, bSpec: 'Blood' };
+    const MIN_N = 30;
+    const SPECS = [['Blood', 'เลือด'], ['Sputum', 'เสมหะ'], ['Urine', 'ปัสสาวะ'], ['Stool', 'อุจจาระ'], ['Swab', 'สวอบ/หนอง'], ['Body Fluid', 'สารน้ำ'], ['Tissue', 'ชิ้นเนื้อ']];
+    const PH_KEY = { 'ESBL': 'esbl', 'ESBL/AmpC': 'esbl', 'MRSA': 'mrsa', 'MRSE': 'mrsa', 'MRCoNS': 'mrsa', 'CRE': 'cre', 'MDR': 'mdr', 'CRAB': 'crab', 'CRPA': 'crpa', 'VRE': 'vre' };
+    const phCls = (name) => 'ph ph-' + (PH_KEY[String(name).replace('?', '')] || 'mdr');
+    const PERIODS = [
+      { year: '2024', period: 'H2', label: 'H2 ก.ค.–ธ.ค. 2024 (มีเฉพาะ ต.ค.–ธ.ค.)', short: 'H2/24' },
+      { year: '2025', period: 'H1', label: 'H1 ม.ค.–มิ.ย. 2025', short: 'H1/25' },
+      { year: '2025', period: 'H2', label: 'H2 ก.ค.–ธ.ค. 2025', short: 'H2/25' },
+      { year: '2026', period: 'H1', label: 'H1 ม.ค.–มิ.ย. 2026', short: 'H1/26' },
+      { year: '2026', period: 'H2', label: 'H2 ก.ค.–ธ.ค. 2026', short: 'H2/26' },
+    ];
+    const CLASSES = [
+      ['Penicillins', ['Penicillin', 'Benzylpenicillin', 'Benzylpenicillin [Other]', 'Benzylpenicillin [Pneumoniae]', 'Ampicillin', 'Oxacillin', 'Amoxicillin/Clavulanic Acid', 'Ampicillin/Sulbactam', 'Piperacillin/Tazobactam']],
+      ['Cephalosporins', ['Cefuroxime', 'Cefixime', 'Cefotaxime', 'Cefotaxime (Cafaran)', 'Cefotaxime (Meningitis)', 'Cefotaxime (Other)', 'Ceftriaxone', 'Ceftriaxone (Meningitis)', 'Ceftriaxone (Non meningitis)', 'Ceftriaxone (Other)', 'Ceftazidime', 'Cefoperazone/Sulbactam', 'Cefepime', 'Ceftazidime/Avibactam']],
+      ['Carbapenems', ['Ertapenem', 'Imipenem', 'Meropenem', 'Doripenem']],
+      ['Aminoglycosides', ['Amikacin', 'Gentamicin', 'Gentamicin High Level (synergy)', 'Streptomycin High Level (synergy)', 'Streptomycin High Level', 'Tobramycin']],
+      ['Quinolones', ['Ciprofloxacin', 'Levofloxacin', 'Moxifloxacin', 'Sitafloxacin', 'Clinafloxacin']],
+      ['Gram-positive', ['Vancomycin', 'Teicoplanin', 'Linezolid', 'Daptomycin', 'Quinupristin/Dalfopristin', 'Clindamycin', 'Erythromycin', 'Azithromycin', 'Fusidic Acid', 'Rifampicin']],
+      ['Others', ['Tetracycline', 'Tigecycline', 'Trimet/Sulfa', 'Trimethoprim/Sulfamethoxazole Acineto', 'Chloramphenicol', 'Fosfomycin', 'Nitrofurantoin', 'Colistin']],
+    ];
+    const ORDER = new Map();
+    CLASSES.forEach(([c, list], ci) => list.forEach((a, i) => ORDER.set(a, { cls: c, idx: ci * 100 + i })));
+    const clsOf = (a) => (ORDER.get(a) || { cls: 'Others', idx: 9999 });
+    const sortAbx = (list) => [...list].sort((a, b) => clsOf(a).idx - clsOf(b).idx || a.localeCompare(b));
+    const enc = (s) => String(s).replace(/%/g, '%25').replace(/&/g, '%26').replace(/=/g, '%3D');
+    const tier = (p) => (p >= 80 ? 's-hi' : p >= 60 ? 's-mid' : 's-lo');
+    const fmt = d3.format(',');
+    const periodLabel = (y, p) => (p === 'ALL' ? 'รวมทั้งปี ' + y : (PERIODS.find((x) => x.year === y && x.period === p) || {}).label || p);
+    const mark = (el, src, field, key) => { el.dataset.source = src; el.dataset.field = field; el.dataset.where = 'key=' + enc(key); return el; };
+    const span = (tag, text) => { const e = document.createElement(tag); e.textContent = text; return e; };
+    const ALL = ['broad', 'p-org', 'p-chart', 'p-table', 'p-top', 'p-l-spec', 'p-l-abx', 'p-l-org', 'p-l-slope', 'p-l-r27', 'fc-drop-org', 'fc-drop', 'fc-org', 'fc-table', 'overview', 'o-iso', 'o-topspec', 'o-topspecn', 'o-res', 'period', 'speccount', 't-year', 't-spec', 't-period', 't-iso', 't-orgs', 't-top', 't-topn', 't-low', 't-lowp', 'heat', 'trend', 'top'];
+    const redraw = () => ALL.forEach((n) => dash.draw(n));
+    const ok = (...ids) => ids.every((id) => dash.data(id).status === 'ok');
+    const sel = (rows, extra) => rows.filter((r) => r.year === S.year && r.period === S.period && r.specimen === S.spec && (!extra || extra(r)));
+    // most frequent organism + its lowest-susceptibility antibiotic (n >= 3) for the current view
+    const finding = () => {
+      if (!ok('iso', 'abg')) return null;
+      const orgs = sel(dash.data('iso').data).sort((a, b) => b.isolates - a.isolates);
+      if (!orgs.length) return { none: true };
+      const top = orgs[0];
+      const cells = sel(dash.data('abg').data, (r) => r.organism === top.organism && r.tested >= 3).sort((a, b) => a.pct - b.pct || b.tested - a.tested);
+      return { top, low: cells[0] || null };
+    };
+    const keepOrg = (r) => !S.hideLow || r.isolates >= MIN_N;
+    const SUS_BAD = new Set(['CRE?', 'CRAB?', 'CRPA?', 'VRE?']);
+    const susBadge = (r, field) => {
+      const b = span('span', r.flag + ' '); b.className = 'ab-badge b-sus ' + phCls(r.flag);
+      const v = span('span', r.nonsusceptible); v.dataset.source = field || 'inferred'; v.dataset.field = 'nonsusceptible'; v.dataset.where = 'key=' + enc(r.key);
+      b.append(v); if (r.tested != null) b.append('/' + r.tested);
+      b.setAttribute('aria-label', r.flag + ' ไม่ไวต่อ ' + (r.drug || 'ยาตัวชี้วัด') + ' ' + r.nonsusceptible + (r.tested != null ? ' จาก ' + r.tested : ''));
+      return b;
+    };
+    const inferredFor = (spec, org) => {
+      const d = dash.data('inferred');
+      return d.status === 'ok' ? d.data.filter((x) => x.year === S.year && x.period === S.period && x.specimen === spec && x.organism === org) : [];
+    };
+    const badge = (ph) => { const b = span('span', ph); b.className = 'ab-badge ' + phCls(ph); return b; };
+    const showPage = (id) => {
+      S.page = id;
+      document.querySelectorAll('.ab-page').forEach((s) => { s.hidden = s.id !== id; });
+      document.querySelectorAll('[data-page]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.page === id)));
+      document.querySelectorAll('#filters').forEach((f) => { f.hidden = id === 'predict'; });
+      dash.setLink(id); redraw();
+    };
+    return { phCls, susBadge, inferredFor, MIN_N, SPECS, keepOrg, badge, showPage, S, PERIODS, CLASSES, clsOf, sortAbx, enc, tier, fmt, periodLabel, mark, span, redraw, ok, sel, finding };
+  })();
+
+  document.querySelectorAll('[data-year]').forEach((b) => b.addEventListener('click', () => {
+    ABG.S.year = b.dataset.year; ABG.S.period = 'ALL';
+    document.querySelectorAll('[data-year]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    ABG.redraw();
+  }));
+  document.querySelectorAll('[data-page]').forEach((b) => b.addEventListener('click', () => ABG.showPage(b.dataset.page)));
+  document.querySelectorAll('#hide-low').forEach((c) => c.addEventListener('change', () => { ABG.S.hideLow = c.checked; ABG.redraw(); }));
+  document.querySelectorAll('button[data-spec]').forEach((b) => b.addEventListener('click', () => {
+    ABG.S.spec = b.dataset.spec;
+    document.querySelectorAll('button[data-spec]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    ABG.redraw();
+  }));
+</script>
+
+<script>
+  const { S } = ABG;
+
+  dash.draw('period', (sel) => {
+    const ps = ABG.PERIODS.filter((p) => p.year === S.year);
+    const allLabel = ps.length > 1 ? 'รวมทั้งปี ' + S.year + ' (H1 + H2)' : 'รวมทั้งปี ' + S.year + ' (มีเฉพาะ ต.ค.–ธ.ค.)';
+    sel.replaceChildren(new Option(allLabel, 'ALL'), ...ps.map((p) => new Option(p.label, p.period)));
+    sel.value = S.period;
+    sel.onchange = () => { S.period = sel.value; ABG.redraw(); };
+  });
+
+  dash.draw('speccount', (el) => {
+    const d = dash.data('spec_totals');
+    if (d.status !== 'ok') { el.replaceChildren(); return; }
+    const key = [S.year, S.period, el.dataset.spec].join('|');
+    const r = d.data.find((x) => x.key === key);
+    el.replaceChildren(r ? ABG.mark(ABG.span('span', ABG.fmt(r.isolates)), 'spec_totals', 'isolates', key) : ABG.span('span', '0'));
+  });
+
+  const kpi = (name, field) => dash.draw(name, (el) => {
+    const d = dash.data('spec_totals');
+    if (d.status !== 'ok') { el.textContent = '—'; return; }
+    const key = [S.year, S.period, S.spec].join('|');
+    const r = d.data.find((x) => x.key === key);
+    el.replaceChildren(r ? ABG.mark(ABG.span('span', ABG.fmt(r[field])), 'spec_totals', field, key) : ABG.span('span', '0'));
+  });
+  kpi('t-iso', 'isolates'); kpi('t-orgs', 'organisms');
+
+  dash.draw('t-year', (el) => { el.textContent = S.year; });
+  dash.draw('t-spec', (el) => { el.textContent = S.spec; });
+  dash.draw('t-period', (el) => { el.textContent = ABG.periodLabel(S.year, S.period); });
+  dash.draw('t-top', (el) => { const f = ABG.finding(); el.textContent = f && f.top ? f.top.organism : '—'; });
+  dash.draw('t-topn', (el) => {
+    const f = ABG.finding();
+    el.replaceChildren(f && f.top ? ABG.mark(ABG.span('span', ABG.fmt(f.top.isolates)), 'iso', 'isolates', f.top.key) : ABG.span('span', '—'));
+  });
+  dash.draw('t-low', (el) => { const f = ABG.finding(); el.textContent = f && f.low ? f.low.antibiotic : '—'; });
+  dash.draw('t-lowp', (el) => {
+    const f = ABG.finding();
+    if (!f || !f.low) { el.textContent = '—'; return; }
+    const s = ABG.mark(ABG.span('span', f.low.pct), 'abg', 'pct', f.low.key);
+    el.replaceChildren(s, document.createTextNode('% (n=' + f.low.tested + ')'));
+  });
+
+  // shared cell renderer
+  const cell = (td, r, noN) => {
+    td.className = 'ab-c';
+    if (!r) return;
+    td.classList.add(ABG.tier(r.pct));
+    if (r.tested < 10) td.classList.add('low-n');
+    td.append(ABG.mark(ABG.span('b', r.pct), 'abg', 'pct', r.key));
+    if (!noN) td.append(ABG.mark(ABG.span('small', r.tested), 'abg', 'tested', r.key));
+    td.dataset.tip = JSON.stringify([r.organism, r.antibiotic, r.susceptible, r.tested, r.pct]);
+  };
+  const tipFor = (wrap) => {
+    const tip = document.createElement('div'); tip.className = 'ab-tip'; tip.hidden = true; wrap.append(tip);
+    wrap.onmousemove = (e) => {
+      const td = e.target.closest('[data-tip]');
+      if (!td) { tip.hidden = true; return; }
+      const [o, a, s, n, p] = JSON.parse(td.dataset.tip);
+      tip.replaceChildren(ABG.span('i', o), document.createElement('br'), ABG.span('span', a + ': ' + p + '% ไว (S ' + s + '/' + n + ')'));
+      tip.hidden = false;
+      const wr = wrap.getBoundingClientRect(), tr = td.getBoundingClientRect();
+      let x = tr.left - wr.left + wrap.scrollLeft + tr.width + 6, y = tr.top - wr.top + wrap.scrollTop;
+      if (x + 260 > wrap.scrollLeft + wrap.clientWidth) x = tr.left - wr.left + wrap.scrollLeft - tip.offsetWidth - 6;
+      tip.style.left = Math.max(wrap.scrollLeft, x) + 'px'; tip.style.top = y + 'px';
+    };
+    wrap.onmouseleave = () => { tip.hidden = true; };
+  };
+
+  dash.draw('heat', (wrap) => {
+    const a = dash.data('abg'), i = dash.data('iso');
+    if (a.status === 'error' || i.status === 'error') { wrap.replaceChildren(ABG.span('div', 'โหลดข้อมูลความไวไม่สำเร็จ')); wrap.firstChild.className = 'ab-msg'; return; }
+    if (!ABG.ok('abg', 'iso')) { wrap.replaceChildren(ABG.span('div', 'กำลังโหลด…')); wrap.firstChild.className = 'ab-msg'; return; }
+    const orgs = ABG.sel(i.data, ABG.keepOrg).sort((x, y) => y.isolates - x.isolates || x.organism.localeCompare(y.organism));
+    if (!orgs.length) { wrap.replaceChildren(ABG.span('div', S.hideLow && ABG.sel(i.data).length ? 'ไม่มีเชื้อที่พบ ≥ ' + ABG.MIN_N + ' isolates ในสิ่งส่งตรวจนี้ ยกเลิกตัวกรอง n < 30 เพื่อดูทั้งหมด' : 'ไม่มีข้อมูลสิ่งส่งตรวจนี้ในช่วงเวลาที่เลือก')); wrap.firstChild.className = 'ab-msg'; return; }
+    const orgsKeep = new Set(orgs.map((o) => o.organism));
+    const cells = ABG.sel(a.data, (c) => orgsKeep.has(c.organism));
+    const abx = ABG.sortAbx([...new Set(cells.map((c) => c.antibiotic))]);
+    const byKey = new Map(cells.map((c) => [c.organism + '|' + c.antibiotic, c]));
+    const t = document.createElement('table'); t.className = 'ab-tbl';
+    const thead = t.createTHead();
+    const r1 = thead.insertRow(), r2 = thead.insertRow();
+    const h0 = document.createElement('th'); h0.className = 'ab-first'; h0.rowSpan = 2; h0.textContent = 'เชื้อ'; r1.append(h0);
+    const hn = document.createElement('th'); hn.className = 'ab-n'; hn.rowSpan = 2; hn.textContent = 'isolates'; hn.style.verticalAlign = 'bottom'; r1.append(hn);
+    let prev = null, run = null;
+    abx.forEach((ab) => {
+      const c = ABG.clsOf(ab).cls;
+      if (c !== prev) { run = document.createElement('th'); run.className = 'ab-cls'; run.colSpan = 0; run.textContent = c; r1.append(run); prev = c; }
+      run.colSpan += 1;
+      const th = document.createElement('th'); th.className = 'ab-abx'; th.append(ABG.span('span', ab)); th.scope = 'col';
+      if (run.colSpan === 1) th.classList.add('ab-gs');
+      r2.append(th);
+    });
+    const firstOfGroup = new Set(); prev = null;
+    abx.forEach((ab) => { const c = ABG.clsOf(ab).cls; if (c !== prev) firstOfGroup.add(ab); prev = c; });
+    const tb = t.createTBody();
+    orgs.forEach((o) => {
+      const tr = tb.insertRow();
+      if (o.organism === S.org) tr.className = 'ab-sel';
+      const th = document.createElement('th'); th.className = 'ab-first'; th.scope = 'row';
+      const btn = ABG.span('button', o.organism); btn.type = 'button'; btn.className = 'ab-org';
+      btn.onclick = () => { S.org = o.organism; dash.draw('heat'); dash.draw('trend'); document.getElementById('trend')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+      th.append(btn);
+      if (o.phenotype) th.append(' ', ABG.badge(o.phenotype));
+      tr.append(th);
+      const n = tr.insertCell(); n.className = 'ab-n'; n.append(ABG.mark(ABG.span('span', ABG.fmt(o.isolates)), 'iso', 'isolates', o.key));
+      abx.forEach((ab) => { const td = tr.insertCell(); cell(td, byKey.get(o.organism + '|' + ab)); if (firstOfGroup.has(ab)) td.classList.add('ab-gs'); });
+    });
+    wrap.replaceChildren(t);
+    tipFor(wrap);
+  });
+
+  dash.draw('trend', (wrap) => {
+    const msg = (s) => { wrap.replaceChildren(ABG.span('div', s)); wrap.firstChild.className = 'ab-msg'; };
+    if (!ABG.ok('abg', 'iso')) { msg(dash.data('abg').status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…'); return; }
+    if (!S.org) { msg('กดชื่อเชื้อในตารางด้านบน เพื่อเปรียบเทียบ % ความไวของเชื้อนั้นใน ' + S.spec + ' ทุกครึ่งปี (H2/2024 ถึง H2/2026)'); return; }
+    const cols = [...ABG.PERIODS, { year: '2025', period: 'ALL', short: 'รวม 2025' }, { year: '2026', period: 'ALL', short: 'รวม 2026' }];
+    const rows = dash.data('abg').data.filter((r) => r.specimen === S.spec && r.organism === S.org);
+    if (!rows.length) { msg('ไม่พบ ' + S.org + ' ใน ' + S.spec + ' ในช่วงเวลาใดเลย'); return; }
+    const isoRows = dash.data('iso').data.filter((r) => r.specimen === S.spec && r.organism === S.org);
+    const map = new Map(rows.map((r) => [r.year + '|' + r.period + '|' + r.antibiotic, r]));
+    const abx = ABG.sortAbx([...new Set(rows.map((r) => r.antibiotic))]);
+    const t = document.createElement('table'); t.className = 'ab-tbl';
+    const cap = document.createElement('caption'); cap.style.cssText = 'text-align:left;padding:8px;caption-side:top';
+    cap.append(ABG.span('i', S.org), document.createTextNode(' · ' + S.spec)); t.append(cap);
+    const hr = t.createTHead().insertRow();
+    const h0 = document.createElement('th'); h0.className = 'ab-first'; h0.textContent = 'ยา'; hr.append(h0);
+    cols.forEach((c) => {
+      const th = document.createElement('th'); th.style.cssText = 'padding:4px 2px;font-weight:400;color:var(--color-fg-muted)';
+      const ir = isoRows.find((r) => r.year === c.year && r.period === c.period);
+      th.append(ABG.span('div', c.short));
+      const n = ABG.span('div', ir ? 'n=' + ir.isolates : '–'); if (ir) ABG.mark(n, 'iso', 'isolates', ir.key); th.append(n);
+      if (c.period === 'ALL' && c.year === '2025') th.classList.add('ab-gs');
+      hr.append(th);
+    });
+    const tb = t.createTBody();
+    abx.forEach((ab) => {
+      const tr = tb.insertRow();
+      const th = document.createElement('th'); th.className = 'ab-first'; th.scope = 'row'; th.style.fontWeight = '400'; th.textContent = ab; tr.append(th);
+      cols.forEach((c) => { const td = tr.insertCell(); cell(td, map.get(c.year + '|' + c.period + '|' + ab), true); if (c.period === 'ALL' && c.year === '2025') td.classList.add('ab-gs'); });
+    });
+    wrap.replaceChildren(t);
+    tipFor(wrap);
+  });
+
+  dash.draw('top', (el) => {
+    const d = dash.data('iso');
+    if (d.status === 'error') { el.replaceChildren(ABG.span('div', 'โหลดข้อมูลไม่สำเร็จ')); return; }
+    if (d.status !== 'ok') { el.replaceChildren(ABG.span('div', '—')); return; }
+    const rows = ABG.sel(d.data, ABG.keepOrg).sort((a, b) => b.isolates - a.isolates).slice(0, 10);
+    if (!rows.length) { el.replaceChildren(ABG.span('div', S.hideLow ? 'ไม่มีเชื้อที่พบ ≥ ' + ABG.MIN_N + ' isolates' : 'ไม่มีข้อมูล')); return; }
+    const max = rows[0].isolates;
+    el.replaceChildren(...rows.map((r) => {
+      const row = document.createElement('div'); row.className = 'ab-bar';
+      const nm = ABG.span('span', r.organism); nm.className = 'nm';
+      const tr = document.createElement('div'); tr.className = 'tr';
+      const fl = document.createElement('div'); fl.className = 'fl'; fl.style.width = (100 * r.isolates / max) + '%'; fl.style.background = 'var(--bd-blue)';
+      tr.append(fl);
+      const v = ABG.mark(ABG.span('span', ABG.fmt(r.isolates)), 'iso', 'isolates', r.key); v.className = 'v';
+      row.append(nm, tr, v);
+      return row;
+    }));
+  });
+
+  // ---- overview (หน้าหลัก) ----
+  const totalOf = (spec) => {
+    const d = dash.data('spec_totals');
+    return d.status === 'ok' ? d.data.find((x) => x.key === [S.year, S.period, spec].join('|')) : null;
+  };
+  dash.draw('o-iso', (el) => {
+    const r = totalOf('ALL');
+    el.replaceChildren(r ? ABG.mark(ABG.span('span', ABG.fmt(r.isolates)), 'spec_totals', 'isolates', r.key) : ABG.span('span', '—'));
+  });
+  const topSpec = () => {
+    const d = dash.data('spec_totals');
+    if (d.status !== 'ok') return null;
+    return d.data.filter((x) => x.year === S.year && x.period === S.period && x.specimen !== 'ALL').sort((a, b) => b.isolates - a.isolates)[0] || null;
+  };
+  dash.draw('o-topspec', (el) => { const r = topSpec(); el.textContent = r ? r.specimen : '—'; });
+  dash.draw('o-topspecn', (el) => {
+    const r = topSpec();
+    el.replaceChildren(r ? ABG.mark(ABG.span('span', ABG.fmt(r.isolates)), 'spec_totals', 'isolates', r.key) : ABG.span('span', '—'));
+  });
+  dash.draw('o-res', (el) => {
+    const d = dash.data('resist');
+    if (d.status !== 'ok') { el.textContent = '—'; return; }
+    const key = [S.year, S.period, 'ALL', 'ANY'].join('|');
+    const r = d.data.find((x) => x.key === key);
+    el.replaceChildren(r ? ABG.mark(ABG.span('span', ABG.fmt(r.isolates)), 'resist', 'isolates', key) : ABG.span('span', '0'));
+  });
+
+  const goDetail = (spec, org) => {
+    S.spec = spec; S.org = org;
+    document.querySelectorAll('button[data-spec]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.spec === spec)));
+    ABG.showPage('detail');
+    requestAnimationFrame(() => document.getElementById('heatmap')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
+
+  dash.draw('overview', (grid) => {
+    const i = dash.data('iso'), rs = dash.data('resist');
+    if (i.status === 'error' || rs.status === 'error') { grid.replaceChildren(ABG.span('div', 'โหลดข้อมูลไม่สำเร็จ')); return; }
+    if (!ABG.ok('iso', 'resist', 'spec_totals', 'inferred', 'inferred_spec')) { grid.replaceChildren(ABG.span('div', 'กำลังโหลด…')); return; }
+    const TOP = 5;
+    const cards = ABG.SPECS.map(([spec, th]) => {
+      const card = document.createElement('article'); card.className = 'ab-ovc'; card.id = 'ov-' + spec.replace(/\s+/g, '-').toLowerCase();
+      const head = document.createElement('div'); head.className = 'ab-ovh';
+      const h = document.createElement('h3'); h.append(spec);
+      const tot = totalOf(spec);
+      const tt = document.createElement('span'); tt.className = 'tot';
+      if (tot) tt.append(ABG.mark(ABG.span('span', ABG.fmt(tot.isolates)), 'spec_totals', 'isolates', tot.key), ' isolates'); else tt.textContent = '0 isolates';
+      head.append(h, tt);
+
+      const chips = document.createElement('div'); chips.className = 'ab-chips';
+      const res = rs.data.filter((x) => x.year === S.year && x.period === S.period && x.specimen === spec && x.phenotype !== 'ANY').sort((a, b) => b.isolates - a.isolates);
+      if (res.length) res.forEach((x) => { const b = ABG.badge(x.phenotype); b.append(' '); b.append(ABG.mark(ABG.span('span', ABG.fmt(x.isolates)), 'resist', 'isolates', x.key)); chips.append(b); });
+      else { const b = ABG.span('span', 'ชื่อเชื้อไม่ระบุดื้อยา'); b.className = 'ab-badge b-none'; chips.append(b); }
+      const chips2 = document.createElement('div'); chips2.className = 'ab-chips';
+      const isd = dash.data('inferred_spec');
+      const inf = isd.status === 'ok' ? isd.data.filter((x) => x.year === S.year && x.period === S.period && x.specimen === spec).sort((a, b) => b.nonsusceptible - a.nonsusceptible) : [];
+      if (inf.length) { const l = ABG.span('span', 'แปลผลจากความไว:'); l.className = 'lbl'; chips2.append(l); inf.forEach((x) => chips2.append(ABG.susBadge(x, 'inferred_spec'))); }
+
+      const rows = i.data.filter((x) => x.year === S.year && x.period === S.period && x.specimen === spec && ABG.keepOrg(x)).sort((a, b) => b.isolates - a.isolates || a.organism.localeCompare(b.organism));
+      const list = document.createElement('ol'); list.className = 'ab-ol';
+      const max = rows.length ? rows[0].isolates : 1;
+      rows.slice(0, TOP).forEach((r, k) => {
+        const li = document.createElement('li');
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'ab-li';
+        b.setAttribute('aria-label', r.organism + ' ' + r.isolates + ' isolates' + (r.phenotype ? ' ' + r.phenotype : '') + ' ดูผลความไว');
+        const rk = ABG.span('span', k + 1); rk.className = 'rk';
+        const nm = document.createElement('span'); nm.className = 'nm'; nm.append(ABG.span('i', r.organism));
+        if (r.phenotype) nm.append(ABG.badge(r.phenotype));
+        const tr = document.createElement('span'); tr.className = 'tr';
+        const fl = document.createElement('span'); fl.className = 'fl'; fl.style.display = 'block'; fl.style.width = (100 * r.isolates / max) + '%';
+        if (r.phenotype) { fl.className += ' ' + ABG.phCls(r.phenotype); fl.style.background = 'var(--c)'; } else fl.style.background = 'var(--bd-blue)';
+        tr.append(fl);
+        const v = ABG.mark(ABG.span('span', ABG.fmt(r.isolates)), 'iso', 'isolates', r.key); v.className = 'v';
+        b.append(rk, nm, tr, v);
+        b.onclick = () => goDetail(spec, r.organism);
+        li.append(b); list.append(li);
+      });
+      card.append(head);
+      if (rows.length) card.append(list);
+      else card.append(ABG.span('div', S.hideLow && tot ? 'ไม่มีเชื้อที่พบ ≥ ' + ABG.MIN_N + ' isolates' : 'ไม่มีข้อมูลในช่วงเวลานี้'));
+      if (rows.length > TOP) { const m = document.createElement('button'); m.type = 'button'; m.className = 'ab-org ab-more'; m.textContent = 'ดูทั้งหมด ' + rows.length + ' ชนิด →'; m.onclick = () => goDetail(spec, null); card.append(m); }
+      return card;
+    });
+    grid.replaceChildren(...cards);
+  });
+
+  // ---- forecast cards ----
+  const arrow = (d) => { const s = ABG.span('span', d > 0 ? '▲ +' + d : d < 0 ? '▼ ' + d : '● คงที่'); s.className = d < 0 ? 'd-down' : d > 0 ? 'd-up' : 'd-flat'; return s; };
+  const statusBadge = (st) => { const b = ABG.span('span', st); b.className = 'ab-badge ' + (st === 'ใช้ได้' ? 'b-ok' : st === 'เฝ้าระวัง' ? 'b-warn' : 'b-bad'); if (st === 'ใช้ได้') b.style.borderColor = 'var(--ab-good)'; return b; };
+  const fcCell = (tr, r, field, text) => { const td = tr.insertCell(); td.append(ABG.mark(ABG.span('span', text ?? r[field]), 'forecast', field, r.key)); return td; };
+  const fcHead = (t, labels) => { const hr = t.createTHead().insertRow(); labels.forEach((l) => { const th = document.createElement('th'); th.textContent = l; hr.append(th); }); };
+
+  dash.draw('fc-drop', (el) => {
+    const d = dash.data('forecast');
+    if (d.status !== 'ok') { el.replaceChildren(ABG.span('div', d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…')); return; }
+    const rows = d.data.filter((r) => r.change < 0 && (!S.dropOrg || r.organism === S.dropOrg)).sort((a, b) => a.change - b.change || b.n2026 - a.n2026).slice(0, 8);
+    if (!rows.length) { el.replaceChildren(ABG.span('div', S.dropOrg ? 'ไม่มียาที่ความไวของ ' + S.dropOrg + ' ลดลงจากปี 2025' : 'ไม่มีคู่เชื้อ–ยาที่ความไวลดลง')); return; }
+    const t = document.createElement('table'); t.className = 'ab-fct';
+    fcHead(t, ['ยา / เชื้อ', '2025', '2026', 'เปลี่ยน', '2027*']);
+    const tb = t.createTBody();
+    rows.forEach((r) => {
+      const tr = tb.insertRow();
+      const td = tr.insertCell(); td.append(ABG.span('span', r.antibiotic)); if (!S.dropOrg) { const o = ABG.span('span', r.organism); o.className = 'org'; td.append(o); }
+      fcCell(tr, r, 'p2025', r.p2025 + '%'); fcCell(tr, r, 'p2026', r.p2026 + '%');
+      const c = tr.insertCell(); c.append(ABG.mark(arrow(r.change), 'forecast', 'change', r.key));
+      fcCell(tr, r, 'p2027', r.p2027 + '%');
+    });
+    el.replaceChildren(t);
+  });
+
+  dash.draw('fc-drop-org', (sel) => {
+    const d = dash.data('forecast');
+    const n = new Map();
+    if (d.status === 'ok') d.data.forEach((r) => n.set(r.organism, Math.max(n.get(r.organism) || 0, r.n2026)));
+    const orgs = [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+    if (S.dropOrg && !n.has(S.dropOrg)) S.dropOrg = '';
+    sel.replaceChildren(new Option('ทุกเชื้อ', ''), ...orgs.map((o) => new Option(o, o)));
+    sel.value = S.dropOrg;
+    sel.onchange = () => { S.dropOrg = sel.value; dash.draw('fc-drop'); };
+  });
+
+  dash.draw('fc-org', (sel) => {
+    const d = dash.data('forecast');
+    const ok = d.status === 'ok';
+    const n = new Map();
+    if (ok) d.data.forEach((r) => n.set(r.organism, Math.max(n.get(r.organism) || 0, r.n2026)));
+    const orgs = [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+    if (!S.fcOrg || !n.has(S.fcOrg)) S.fcOrg = orgs.includes('Escherichia coli') ? 'Escherichia coli' : orgs[0] || null;
+    sel.replaceChildren(...orgs.map((o) => new Option(o, o)));
+    sel.value = S.fcOrg || '';
+    sel.onchange = () => { S.fcOrg = sel.value; dash.draw('fc-table'); };
+  });
+
+  dash.draw('fc-table', (el) => {
+    const d = dash.data('forecast');
+    if (d.status !== 'ok') { el.replaceChildren(ABG.span('div', d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…')); return; }
+    const rows = d.data.filter((r) => r.organism === S.fcOrg).sort((a, b) => b.p2027 - a.p2027 || a.antibiotic.localeCompare(b.antibiotic));
+    if (!rows.length) { el.replaceChildren(ABG.span('div', 'ไม่มีข้อมูลพอสำหรับเชื้อนี้')); return; }
+    const t = document.createElement('table'); t.className = 'ab-fct';
+    fcHead(t, ['ยา', '2025', '2026', 'เปลี่ยน', '2027*', '']);
+    const tb = t.createTBody();
+    rows.forEach((r) => {
+      const tr = tb.insertRow();
+      tr.insertCell().append(ABG.span('span', r.antibiotic));
+      fcCell(tr, r, 'p2025', r.p2025 + '%'); fcCell(tr, r, 'p2026', r.p2026 + '%');
+      tr.insertCell().append(ABG.mark(arrow(r.change), 'forecast', 'change', r.key));
+      fcCell(tr, r, 'p2027', r.p2027 + '%');
+      const s = tr.insertCell(); s.append(ABG.mark(statusBadge(r.status), 'forecast', 'status', r.key));
+    });
+    const cap = ABG.span('div', 'n ปี 2026 = ' + d3.max(rows, (r) => r.n2026) + ' isolates · * ค่าคาดการณ์แบบเส้นตรง');
+    cap.className = 'ab-muted';
+    el.replaceChildren(t, cap);
+  });
+
+  // ---- พยากรณ์การดื้อยา ----
+  const P_HALVES = [['h2_2024', 'H2/24', 2024.75], ['h1_2025', 'H1/25', 2025.25], ['h2_2025', 'H2/25', 2025.75], ['h1_2026', 'H1/26', 2026.25], ['h2_2026', 'H2/26', 2026.75]];
+  const pRows = () => { const d = dash.data('resist_fc'); return d.status === 'ok' ? d.data.filter((r) => r.specimen === S.pSpec) : null; };
+  const pPickOrg = (rows) => {
+    const n = new Map(); rows.forEach((r) => n.set(r.organism, Math.max(n.get(r.organism) || 0, r.n_total)));
+    const orgs = [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+    if (!S.pOrg || !n.has(S.pOrg)) S.pOrg = orgs.includes('Escherichia coli') ? 'Escherichia coli' : orgs[0] || null;
+    return orgs;
+  };
+  const pCur = () => {
+    const rows = pRows(); if (!rows) return null;
+    pPickOrg(rows);
+    const mine = rows.filter((r) => r.organism === S.pOrg);
+    if (!S.pAbx || !mine.some((r) => r.antibiotic === S.pAbx)) S.pAbx = (mine.slice().sort((a, b) => b.slope - a.slope)[0] || {}).antibiotic || null;
+    return { rows, mine, row: mine.find((r) => r.antibiotic === S.pAbx) || null };
+  };
+  const pTopRow = () => { const rows = pRows(); return rows && rows.length ? rows.slice().sort((a, b) => b.slope - a.slope || b.n_total - a.n_total)[0] : null; };
+  document.querySelectorAll('#p-spec').forEach((sel) => sel.addEventListener('change', () => { S.pSpec = sel.value; S.pOrg = null; S.pAbx = null; ABG.redraw(); }));
+
+  dash.draw('p-l-spec', (el) => { el.textContent = S.pSpec === 'ALL' ? 'ทุกสิ่งส่งตรวจ' : S.pSpec; });
+  dash.draw('p-l-abx', (el) => { const r = pTopRow(); el.textContent = r ? r.antibiotic : '—'; });
+  dash.draw('p-l-org', (el) => { const r = pTopRow(); el.textContent = r ? r.organism : '—'; });
+  dash.draw('p-l-slope', (el) => { const r = pTopRow(); el.replaceChildren(r ? ABG.mark(ABG.span('span', (r.slope > 0 ? '+' : '') + r.slope), 'resist_fc', 'slope', r.key) : ABG.span('span', '—')); });
+  dash.draw('p-l-r27', (el) => { const r = pTopRow(); if (!r) { el.textContent = '—'; return; } el.replaceChildren(ABG.mark(ABG.span('span', r.r2027), 'resist_fc', 'r2027', r.key), '%'); });
+
+  dash.draw('p-org', (sel) => {
+    const rows = pRows();
+    const orgs = rows ? pPickOrg(rows) : [];
+    sel.replaceChildren(...orgs.map((o) => new Option(o, o)));
+    sel.value = S.pOrg || '';
+    sel.onchange = () => { S.pOrg = sel.value; S.pAbx = null; ['p-chart', 'p-table'].forEach((n) => dash.draw(n)); };
+  });
+
+  const pStatus = (st) => { const b = ABG.span('span', st); b.className = 'ab-badge ' + (st === 'ใช้ได้' ? 'b-ok' : st === 'เฝ้าระวัง' ? 'b-warn' : 'b-bad'); if (st === 'ใช้ได้') b.style.borderColor = 'var(--ab-good)'; return b; };
+  const pSlope = (v) => { const s = ABG.span('span', v > 0 ? '▲ +' + v : v < 0 ? '▼ ' + v : '● คงที่'); s.className = v > 1 ? 'd-down' : v < -1 ? 'd-up' : 'd-flat'; return s; };
+
+  dash.draw('p-table', (el) => {
+    const d = dash.data('resist_fc');
+    if (d.status !== 'ok') { el.replaceChildren(ABG.span('div', d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…')); return; }
+    const c = pCur();
+    if (!c.mine.length) { el.replaceChildren(ABG.span('div', 'ข้อมูลไม่พอสำหรับพยากรณ์ในสิ่งส่งตรวจนี้')); return; }
+    const t = document.createElement('table'); t.className = 'ab-fct';
+    const hr = t.createTHead().insertRow();
+    ['ยา', 'ดื้อ 2026', 'แนวโน้ม/ปี', 'คาด 2027', ''].forEach((l) => { const th = document.createElement('th'); th.textContent = l; hr.append(th); });
+    const tb = t.createTBody();
+    c.mine.slice().sort((a, b) => b.r2027 - a.r2027 || b.slope - a.slope).forEach((r) => {
+      const tr = tb.insertRow(); tr.dataset.abx = r.antibiotic; if (r.antibiotic === S.pAbx) tr.className = 'sel';
+      tr.tabIndex = 0; tr.setAttribute('aria-label', 'ดูกราฟ ' + r.antibiotic);
+      tr.insertCell().append(ABG.span('span', r.antibiotic));
+      tr.insertCell().append(r.r2026 == null ? ABG.span('span', '–') : ABG.mark(ABG.span('span', r.r2026 + '%'), 'resist_fc', 'r2026', r.key));
+      tr.insertCell().append(ABG.mark(pSlope(r.slope), 'resist_fc', 'slope', r.key));
+      tr.insertCell().append(ABG.mark(ABG.span('span', r.r2027 + '%'), 'resist_fc', 'r2027', r.key));
+      tr.insertCell().append(ABG.mark(pStatus(r.status), 'resist_fc', 'status', r.key));
+      const pick = () => { S.pAbx = r.antibiotic; dash.draw('p-chart'); dash.draw('p-table'); };
+      tr.onclick = pick; tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+    });
+    el.replaceChildren(t);
+  });
+
+  dash.draw('p-chart', (box) => {
+    const d = dash.data('resist_fc');
+    if (d.status !== 'ok') { box.replaceChildren(ABG.span('div', d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…')); return; }
+    const c = pCur(); const r = c.row;
+    if (!r) { box.replaceChildren(ABG.span('div', 'ข้อมูลไม่พอสำหรับพยากรณ์')); return; }
+    const W = Math.max(280, box.clientWidth || 320), H = 240, m = { t: 34, r: 16, b: 28, l: 34 };
+    const x = d3.scaleLinear().domain([2024.6, 2027.9]).range([m.l, W - m.r]);
+    const y = d3.scaleLinear().domain([0, 100]).range([H - m.b, m.t]);
+    const svg = d3.create('svg').attr('viewBox', `0 0 ${W} ${H}`).attr('height', H).attr('role', 'img')
+      .attr('aria-label', '% ไม่ไวของ ' + r.organism + ' ต่อ ' + r.antibiotic + ' รายครึ่งปี และค่าพยากรณ์ปี 2027 ' + r.r2027 + '%');
+    svg.append('text').attr('x', m.l).attr('y', 14).attr('class', 'vl').style('font-size', '13px').text(r.antibiotic + ' · ' + r.organism);
+    y.ticks(5).forEach((v) => {
+      svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', 'var(--cds-chart-grid)');
+      svg.append('text').attr('x', m.l - 6).attr('y', y(v) + 4).attr('text-anchor', 'end').text(v + '%');
+    });
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(20)).attr('y2', y(20)).style('stroke', 'var(--ab-bad)').style('stroke-dasharray', '3 3').style('opacity', .7);
+    const ticks = [...P_HALVES.map((h) => [h[1], h[2]]), ['H1/27', 2027.25], ['H2/27', 2027.75]];
+    ticks.forEach(([l, xv]) => svg.append('text').attr('x', x(xv)).attr('y', H - 8).attr('text-anchor', 'middle').text(l));
+    svg.append('rect').attr('x', x(2027)).attr('y', m.t).attr('width', x(2027.9) - x(2027)).attr('height', H - m.b - m.t).style('fill', 'var(--color-fg)').style('opacity', .04);
+    svg.append('text').attr('x', x(2027.45)).attr('y', m.t + 12).attr('text-anchor', 'middle').text('พยากรณ์');
+    const f0 = r.fit_start, f1 = r.fit_h2_2027;
+    svg.append('line').attr('x1', x(2024.75)).attr('y1', y(f0)).attr('x2', x(2027.75)).attr('y2', y(f1)).style('stroke', 'var(--ab-blue)').style('stroke-width', 2).style('stroke-dasharray', '6 4');
+    const rad = d3.scaleSqrt().domain([0, d3.max(P_HALVES, (h) => r['n_' + h[0]]) || 1]).range([3, 9]);
+    const tip = document.createElement('div'); tip.className = 'ab-tip'; tip.hidden = true;
+    const show = (ev, txt) => { tip.textContent = txt; tip.hidden = false; const b = box.getBoundingClientRect(); tip.style.left = Math.min(ev.clientX - b.left + 10, b.width - 180) + 'px'; tip.style.top = (ev.clientY - b.top + 10) + 'px'; };
+    P_HALVES.forEach(([c, l, xv]) => {
+      const v = r['r_' + c], n = r['n_' + c];
+      if (v == null || !n) return;
+      svg.append('circle').attr('cx', x(xv)).attr('cy', y(v)).attr('r', rad(n)).style('fill', 'var(--ab-blue)').style('opacity', n >= 5 ? 1 : .35)
+        .on('mousemove', (ev) => show(ev, l + ': ไม่ไว ' + v + '% (ทดสอบ ' + n + ' ตัว)' + (n < 5 ? ' · ไม่ได้ใช้คำนวณ (n < 5)' : ''))).on('mouseleave', () => { tip.hidden = true; });
+      svg.append('text').attr('class', 'vl').attr('x', x(xv)).attr('y', y(v) - rad(n) - 4).attr('text-anchor', 'middle').text(v + '%');
+    });
+    [['H1/27', 2027.25, r.fit_h1_2027], ['H2/27', 2027.75, r.fit_h2_2027]].forEach(([l, xv, v]) => {
+      svg.append('circle').attr('cx', x(xv)).attr('cy', y(v)).attr('r', 5).style('fill', 'var(--color-panel)').style('stroke', 'var(--ab-blue)').style('stroke-width', 2)
+        .on('mousemove', (ev) => show(ev, l + ' (พยากรณ์): ไม่ไว ' + v + '%')).on('mouseleave', () => { tip.hidden = true; });
+      svg.append('text').attr('class', 'vl').attr('x', x(xv)).attr('y', y(v) - 9).attr('text-anchor', 'middle').text(v + '%');
+    });
+    box.replaceChildren(svg.node(), tip);
+  });
+
+  dash.draw('p-top', (el) => {
+    const rows = pRows();
+    if (!rows) { el.replaceChildren(ABG.span('div', dash.data('resist_fc').status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…')); return; }
+    const top = rows.filter((r) => r.slope > 0).sort((a, b) => b.slope - a.slope || b.n_total - a.n_total).slice(0, 10);
+    if (!top.length) { el.replaceChildren(ABG.span('div', 'ไม่มีคู่เชื้อ–ยาที่ดื้อเพิ่มขึ้น')); return; }
+    const t = document.createElement('table'); t.className = 'ab-fct';
+    const hr = t.createTHead().insertRow();
+    ['ยา / เชื้อ', 'ดื้อ 2026', 'แนวโน้ม/ปี', 'คาด 2027', '', 'ทดสอบรวม'].forEach((l) => { const th = document.createElement('th'); th.textContent = l; hr.append(th); });
+    const tb = t.createTBody();
+    top.forEach((r) => {
+      const tr = tb.insertRow(); tr.dataset.abx = r.antibiotic; tr.tabIndex = 0;
+      const td = tr.insertCell(); td.append(ABG.span('span', r.antibiotic)); const o = ABG.span('span', r.organism); o.className = 'org'; td.append(o);
+      tr.insertCell().append(r.r2026 == null ? ABG.span('span', '–') : ABG.mark(ABG.span('span', r.r2026 + '%'), 'resist_fc', 'r2026', r.key));
+      tr.insertCell().append(ABG.mark(pSlope(r.slope), 'resist_fc', 'slope', r.key));
+      tr.insertCell().append(ABG.mark(ABG.span('span', r.r2027 + '%'), 'resist_fc', 'r2027', r.key));
+      tr.insertCell().append(ABG.mark(pStatus(r.status), 'resist_fc', 'status', r.key));
+      tr.insertCell().append(ABG.mark(ABG.span('span', r.n_total), 'resist_fc', 'n_total', r.key));
+      const pick = () => { S.pOrg = r.organism; S.pAbx = r.antibiotic; ['p-org', 'p-chart', 'p-table'].forEach((n) => dash.draw(n)); document.getElementById('p-chart-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+      tr.onclick = pick; tr.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+    });
+    el.replaceChildren(t);
+  });
+
+  // ---- Broad spectrum: one specimen at a time, bars sorted by %S ----
+  document.querySelectorAll('[data-bspec]').forEach((btn) => btn.addEventListener('click', () => {
+    S.bSpec = btn.dataset.bspec;
+    document.querySelectorAll('[data-bspec]').forEach((x) => x.setAttribute('aria-pressed', String(x === btn)));
+    dash.draw('broad');
+  }));
+  dash.draw('broad', (box) => {
+    const d = dash.data('broad');
+    if (d.status !== 'ok') { box.replaceChildren(ABG.span('div', d.status === 'error' ? 'โหลดข้อมูลไม่สำเร็จ' : 'กำลังโหลด…')); return; }
+    const rows = d.data.filter((r) => r.year === S.year && r.period === S.period && r.specimen === S.bSpec)
+      .sort((a, b) => b.pct - a.pct || b.tested - a.tested);
+    if (!rows.length) { box.replaceChildren(ABG.span('div', 'ไม่มีการทดสอบยา Broad spectrum ใน ' + S.bSpec + ' ช่วงเวลานี้')); return; }
+    const col = (p) => (p >= 80 ? 'var(--bd-green)' : p >= 60 ? 'var(--bd-yellow)' : 'var(--bd-red)');
+    const arc = d3.arc().innerRadius(30).outerRadius(46);
+    box.replaceChildren(...rows.map((r) => {
+      const card = document.createElement('div'); card.className = 'ab-pie' + (r.tested < 10 ? ' low-n' : '');
+      const svg = d3.create('svg').attr('viewBox', '-48 -48 96 96').attr('role', 'img')
+        .attr('aria-label', r.antibiotic + ' ไว ' + r.pct + '% จากที่ทดสอบ ' + r.tested + ' ตัว');
+      const k = (2 * Math.PI * r.pct) / 100;
+      svg.append('path').attr('d', arc({ startAngle: 0, endAngle: 2 * Math.PI })).style('fill', 'var(--cds-chart-grid)');
+      if (r.pct > 0) svg.append('path').attr('d', arc({ startAngle: 0, endAngle: k })).style('fill', col(r.pct));
+      svg.append('text').attr('class', 'pc').attr('text-anchor', 'middle').attr('dy', '0.35em').text(r.pct + '%');
+      const pc = svg.select('text.pc').node(); pc.dataset.source = 'broad'; pc.dataset.field = 'pct'; pc.dataset.where = 'key=' + ABG.enc(r.key);
+      const nm = ABG.span('div', r.antibiotic); nm.className = 'nm';
+      const gp = ABG.span('div', r.group); gp.className = 'gp';
+      const nn = ABG.span('div', 'ทดสอบ '); nn.className = 'nn'; nn.append(ABG.mark(ABG.span('span', r.tested), 'broad', 'tested', r.key), ' ตัว');
+      card.append(svg.node(), nm, gp, nn);
+      return card;
+    }));
+  });
+
+  // ---- Hero background: animated mesh gradient ----
+  // Shader ported from ShaderGradient (github.com/ruucm/shadergradient, MIT License, © ruucm):
+  // a plane displaced by classic 3D Perlin noise, coloured by mix(mix(c1, c2, smoothstep(-3, 3, x)), c3, z),
+  // with simple lighting and film grain. Rewritten for plain WebGL because the page has no React or three.js.
+  dash.draw('hero-bg', {
+    mount(el) {
+      const canvas = document.createElement('canvas'); el.append(canvas);
+      const gl = canvas.getContext('webgl', { antialias: false, premultipliedAlpha: false });
+      if (!gl) return { stop() {} };
+      const vs = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+      const fs = `precision highp float;
+uniform vec2 uRes;uniform float uTime;uniform vec3 c1;uniform vec3 c2;uniform vec3 c3;
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+vec3 fade(vec3 t){return t*t*t*(t*(t*6.0-15.0)+10.0);}
+float cnoise(vec3 P){vec3 Pi0=floor(P);vec3 Pi1=Pi0+vec3(1.0);Pi0=mod289(Pi0);Pi1=mod289(Pi1);vec3 Pf0=fract(P);vec3 Pf1=Pf0-vec3(1.0);
+vec4 ix=vec4(Pi0.x,Pi1.x,Pi0.x,Pi1.x);vec4 iy=vec4(Pi0.yy,Pi1.yy);vec4 iz0=Pi0.zzzz;vec4 iz1=Pi1.zzzz;
+vec4 ixy=permute(permute(ix)+iy);vec4 ixy0=permute(ixy+iz0);vec4 ixy1=permute(ixy+iz1);
+vec4 gx0=ixy0*(1.0/7.0);vec4 gy0=fract(floor(gx0)*(1.0/7.0))-0.5;gx0=fract(gx0);vec4 gz0=vec4(0.5)-abs(gx0)-abs(gy0);vec4 sz0=step(gz0,vec4(0.0));gx0-=sz0*(step(0.0,gx0)-0.5);gy0-=sz0*(step(0.0,gy0)-0.5);
+vec4 gx1=ixy1*(1.0/7.0);vec4 gy1=fract(floor(gx1)*(1.0/7.0))-0.5;gx1=fract(gx1);vec4 gz1=vec4(0.5)-abs(gx1)-abs(gy1);vec4 sz1=step(gz1,vec4(0.0));gx1-=sz1*(step(0.0,gx1)-0.5);gy1-=sz1*(step(0.0,gy1)-0.5);
+vec3 g000=vec3(gx0.x,gy0.x,gz0.x);vec3 g100=vec3(gx0.y,gy0.y,gz0.y);vec3 g010=vec3(gx0.z,gy0.z,gz0.z);vec3 g110=vec3(gx0.w,gy0.w,gz0.w);
+vec3 g001=vec3(gx1.x,gy1.x,gz1.x);vec3 g101=vec3(gx1.y,gy1.y,gz1.y);vec3 g011=vec3(gx1.z,gy1.z,gz1.z);vec3 g111=vec3(gx1.w,gy1.w,gz1.w);
+vec4 norm0=taylorInvSqrt(vec4(dot(g000,g000),dot(g010,g010),dot(g100,g100),dot(g110,g110)));g000*=norm0.x;g010*=norm0.y;g100*=norm0.z;g110*=norm0.w;
+vec4 norm1=taylorInvSqrt(vec4(dot(g001,g001),dot(g011,g011),dot(g101,g101),dot(g111,g111)));g001*=norm1.x;g011*=norm1.y;g101*=norm1.z;g111*=norm1.w;
+float n000=dot(g000,Pf0);float n100=dot(g100,vec3(Pf1.x,Pf0.yz));float n010=dot(g010,vec3(Pf0.x,Pf1.y,Pf0.z));float n110=dot(g110,vec3(Pf1.xy,Pf0.z));
+float n001=dot(g001,vec3(Pf0.xy,Pf1.z));float n101=dot(g101,vec3(Pf1.x,Pf0.y,Pf1.z));float n011=dot(g011,vec3(Pf0.x,Pf1.yz));float n111=dot(g111,Pf1);
+vec3 fxyz=fade(Pf0);vec4 nz=mix(vec4(n000,n100,n010,n110),vec4(n001,n101,n011,n111),fxyz.z);vec2 nyz=mix(nz.xy,nz.zw,fxyz.y);return 2.2*mix(nyz.x,nyz.y,fxyz.x);}
+float disp(vec2 p,float t){return 0.75*cnoise(vec3(p*0.43*0.7,t));}
+float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+void main(){vec2 uv=gl_FragCoord.xy/uRes;float asp=uRes.x/uRes.y;
+vec2 p=(uv-0.5)*vec2(max(asp,1.0)*1.0,1.0)*6.0;float a=-0.35;p=mat2(cos(a),-sin(a),sin(a),cos(a))*p;
+float t=uTime*0.18;float strength=1.8;float d=disp(p,t);float z=d*strength;
+float e=0.04;float dx=(disp(p+vec2(e,0.0),t)-d)*strength/e;float dy=(disp(p+vec2(0.0,e),t)-d)*strength/e;
+vec3 n=normalize(vec3(-dx,-dy,3.0));vec3 L=normalize(vec3(-0.4,0.6,0.7));
+vec3 base=mix(mix(c1,c2,smoothstep(-3.0,3.0,p.x+z*1.2)),c3,clamp(z*0.8+0.15,0.0,1.0));
+float dif=0.72+0.38*max(dot(n,L),0.0);float spec=pow(max(dot(reflect(-L,n),vec3(0.0,0.0,1.0)),0.0),36.0)*0.16;
+vec3 col=base*dif+spec;col+=(hash(gl_FragCoord.xy+fract(uTime))-0.5)*0.05;
+gl_FragColor=vec4(col,1.0);}`;
+      const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+      const prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(prog);
+      if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { canvas.remove(); return { stop() {} }; }
+      gl.useProgram(prog);
+      const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      const loc = gl.getAttribLocation(prog, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      const U = (n) => gl.getUniformLocation(prog, n);
+      const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+      gl.uniform3fv(U('c1'), hex('#1B365D')); gl.uniform3fv(U('c2'), hex('#005A9C')); gl.uniform3fv(U('c3'), hex('#60C1E5'));
+      const uRes = U('uRes'), uTime = U('uTime');
+      const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let raf = 0, visible = true, start = performance.now();
+      const size = () => { const s = Math.min(window.devicePixelRatio || 1, 1.5) * 0.6; const w = Math.max(1, Math.round(el.clientWidth * s)), h = Math.max(1, Math.round(el.clientHeight * s)); if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); } gl.uniform2f(uRes, w, h); };
+      const frame = (now) => { size(); gl.uniform1f(uTime, still ? 8.0 : (now - start) / 1000 + 8.0); gl.drawArrays(gl.TRIANGLES, 0, 3); if (!still && visible) raf = requestAnimationFrame(frame); else raf = 0; };
+      const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => { visible = es[0].isIntersecting; if (visible && !raf && !still) raf = requestAnimationFrame(frame); }) : null;
+      if (io) io.observe(el);
+      raf = requestAnimationFrame(frame);
+      return { redraw: () => { if (!raf) raf = requestAnimationFrame(frame); }, stop() { cancelAnimationFrame(raf); raf = -1; visible = false; if (io) io.disconnect(); } };
+    },
+    update(el, made) { made && made.redraw && made.redraw(); },
+    unmount(el, made) { made && made.stop && made.stop(); },
+  });
+
+  if (location.hash === '#detail' || location.hash === '#predict') ABG.showPage(location.hash.slice(1));
+</script>
+
+<p class="ab-foot">SCH Antibiogram · ข้อมูลจากรายงาน Antibiogram ของห้องปฏิบัติการจุลชีววิทยา (H2/2024 – H2/2026)</p>
+</div>
+<script>
+(async function boot() {
+  dash.drawAll();
+  try {
+    const [ast, iso] = await Promise.all(['data/ast.json', 'data/isolates.json'].map((u) => fetch(u).then((r) => { if (!r.ok) throw new Error(u + ' ' + r.status); return r.json(); })));
+    dash.load('ast', ast.rows); dash.load('isolates', iso.rows);
+  } catch (e) {
+    console.error(e);
+    document.querySelectorAll('[data-draw]').forEach((el) => { if (!el.childNodes.length) el.textContent = 'โหลดข้อมูลไม่สำเร็จ'; });
+    return;
+  }
+  dash.drawAll();
+  let t = 0;
+  window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => dash.drawAll(), 150); });
+})();
+</script>
+</body>
+</html>
