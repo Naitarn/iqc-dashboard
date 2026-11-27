@@ -149,9 +149,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
   .ab-c { width: 44px; min-width: 44px; height: 38px; text-align: center; line-height: 1.1; }
   .ab-c b { display: block; font-weight: var(--cds-font-weight-medium); font-size: 12px; }
   .ab-c small { display: block; font-size: 10px; opacity: .65; }
-  .ab-c.low-n { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.55) 0 3px, transparent 3px 7px); }
   .ab-c.low-n b { font-weight: 400; }
-  .ab-c.low-n b::after { content: "*"; margin-left: 1px; }
   .ab-gs { border-left: 1px solid var(--color-border-line); }
   .ab-org { font: inherit; background: none; border: 0; color: var(--color-fg); text-align: left; padding: 0; cursor: pointer; font-style: italic; text-decoration: underline dotted; text-underline-offset: 3px; }
   tr.ab-sel .ab-first { box-shadow: inset 3px 0 0 var(--color-fg); }
@@ -393,9 +391,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
           <select class="dash-select ab-fcsel" id="fc-org" data-draw="fc-org" aria-label="เลือกเชื้อ" data-source="forecast"></select>
           <div class="ab-fcwrap" data-draw="fc-table" data-source="forecast"></div>
           <div class="ab-legend">
-            <span><span class="ab-badge b-ok">ใช้ได้</span> คาดการณ์ ≥ 90%</span>
-            <span><span class="ab-badge b-warn">เฝ้าระวัง</span> 70–89%</span>
-            <span><span class="ab-badge b-bad">ไม่แนะนำ</span> &lt; 70% (ไม่ควรเป็นยาเริ่มต้นแบบ empiric)</span>
+            <span><span class="ab-badge b-ok">ใช้ได้</span> คาดการณ์ ≥ 80%</span>
+            <span><span class="ab-badge b-warn">เฝ้าระวัง</span> 60–79%</span>
+            <span><span class="ab-badge b-bad">ไม่แนะนำ</span> &lt; 60% (ไม่ควรเป็นยาเริ่มต้นแบบ empiric)</span>
           </div>
         </div>
       </div>
@@ -414,11 +412,11 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
       <div class="ab-ovc">
         <div class="ab-bk" data-draw="broad" data-source="broad"></div>
         <div class="ab-legend">
-          <span><span class="ab-sw" style="background:var(--bd-green)"></span>≥ 90% ใช้ได้ดี</span>
-          <span><span class="ab-sw" style="background:var(--bd-yellow)"></span>70–89% เฝ้าระวัง</span>
-          <span><span class="ab-sw" style="background:var(--bd-red)"></span>&lt; 70% ไม่แนะนำเป็นยาเริ่มต้น</span>
+          <span><span class="ab-sw" style="background:var(--bd-green)"></span>≥ 80% ใช้ได้ดี</span>
+          <span><span class="ab-sw" style="background:var(--bd-yellow)"></span>60–79% เฝ้าระวัง</span>
+          <span><span class="ab-sw" style="background:var(--bd-red)"></span>&lt; 60% ไม่แนะนำเป็นยาเริ่มต้น</span>
           <span><span class="ab-sw" style="background:var(--cds-chart-grid)"></span>ส่วนที่ไม่ไว</span>
-          <span>วงจาง = ทดสอบน้อยกว่า 30 ตัว (CLSI M39)</span>
+          <span>วงจาง = ทดสอบน้อยกว่า 10 ตัว</span>
         </div>
       </div>
       <p class="ab-muted" style="margin:0;max-width:80ch">วงหนึ่งวงคือยาหนึ่งตัว ส่วนที่มีสีคือสัดส่วนเชื้อที่ยังไวต่อยา (ตัวเลขกลางวง) เรียงจากยาที่ได้ผลดีที่สุด % ความไวนับรวมทุกเชื้อที่ทดสอบยานั้นในสิ่งส่งตรวจ ตามปีและช่วงเวลาที่เลือกด้านบน</p>
@@ -440,10 +438,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
     <section class="ab-sec" id="heatmap">
       <h2>Cumulative Antibiogram: % Susceptible by Organism and Antimicrobial Agent</h2>
       <div class="ab-legend">
-        <span><span class="ab-sw s-hi"></span>≥ 90%</span>
-        <span><span class="ab-sw s-mid"></span>70–89%</span>
-        <span><span class="ab-sw s-lo"></span>&lt; 70%</span>
-        <span>* ทดสอบ &lt; 30 isolates: แปลผลด้วยความระมัดระวัง (CLSI M39)</span>
+        <span><span class="ab-sw s-hi"></span>≥ 80%</span>
+        <span><span class="ab-sw s-mid"></span>60–79%</span>
+        <span><span class="ab-sw s-lo"></span>&lt; 60%</span>
         <span>ตัวเลขเล็ก = จำนวนเชื้อที่ทดสอบ (n) · ช่องว่าง = ไม่ได้ทดสอบ · กดชื่อเชื้อเพื่อดูแนวโน้มรายช่วงเวลา</span>
       </div>
       <div class="ab-wrap" data-draw="heat" data-source="abg iso inferred"></div>
@@ -494,15 +491,15 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
       <div class="ab-ovc" id="p-chart-card">
         <div class="ab-ovh"><h3>%Resistant by half-year, with prediction to 2027</h3></div>
         <div class="ab-pc" data-draw="p-chart" data-source="resist_fc"></div>
-        <div class="ab-legend"><span>● จุดทึบ = ข้อมูลจริง (ขนาดตามจำนวนที่ทดสอบ)</span><span>○ จุดโปร่ง = ค่าพยากรณ์ H1/27 และ H2/27</span><span>เส้นประแดง = เกณฑ์ดื้อ 10% (ไวต่ำกว่า 90%)</span></div>
+        <div class="ab-legend"><span>● จุดทึบ = ข้อมูลจริง (ขนาดตามจำนวนที่ทดสอบ)</span><span>○ จุดโปร่ง = ค่าพยากรณ์ H1/27 และ H2/27</span><span>เส้นประแดง = เกณฑ์ดื้อ 20% (ไวต่ำกว่า 80%)</span></div>
       </div>
       <div class="ab-ovc" id="p-table-card">
         <div class="ab-ovh"><h3>Projected Resistance by Antimicrobial Agent</h3><span class="tot">กดแถวเพื่อดูกราฟ</span></div>
         <div class="ab-fcwrap" data-draw="p-table" data-source="resist_fc"></div>
         <div class="ab-legend">
-          <span><span class="ab-badge b-ok">ใช้ได้</span> คาดดื้อ ≤ 10%</span>
-          <span><span class="ab-badge b-warn">เฝ้าระวัง</span> 11–30%</span>
-          <span><span class="ab-badge b-bad">ไม่แนะนำ</span> &gt; 30%</span>
+          <span><span class="ab-badge b-ok">ใช้ได้</span> คาดดื้อ ≤ 20%</span>
+          <span><span class="ab-badge b-warn">เฝ้าระวัง</span> 21–40%</span>
+          <span><span class="ab-badge b-bad">ไม่แนะนำ</span> &gt; 40%</span>
         </div>
       </div>
     </div>
@@ -533,7 +530,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
       <li>แผ่น "Tissue Fluid" ในไฟล์ ม.ค.–มี.ค. 2025 นับเป็น Tissue และไม่ได้ใช้แผ่น "All" เพราะซ้ำกับรายสิ่งส่งตรวจ</li>
       <li>รวมชื่อที่สะกดต่างกันให้เป็นชื่อเดียว เช่น Cetriaxone → Ceftriaxone, Fosmycin → Fosfomycin, Klebsiella pneumoniae ssp pneu → ssp pneumoniae</li>
       <li>ป้ายดื้อยา (ESBL, CRE, MRSA, MRSE, MDR) อ่านจากชื่อเชื้อในไฟล์ต้นฉบับ ชื่อเชื้อแยกตามที่ไฟล์รายงาน เช่น Escherichia coli และ Escherichia coli (ESBL) เป็นคนละแถว</li>
-      <li>เกณฑ์อ้างอิง CLSI M39 (Analysis and Presentation of Cumulative Antimicrobial Susceptibility Test Data): รายงานเฉพาะ % Susceptible (ไม่รวม I) เชื้อที่ทดสอบน้อยกว่า 30 isolates แสดงพร้อมเครื่องหมาย * และลายขีด ให้แปลผลด้วยความระมัดระวัง และใช้ข้อมูลรวมทั้งปีเป็นหลัก (ค่าเริ่มต้นของตัวเลือกช่วงเวลา)</li><li>CLSI M39 ไม่ได้กำหนดเกณฑ์สี แดชบอร์ดนี้ใช้เกณฑ์ที่นิยมใช้ใน antibiogram ของโรงพยาบาล: ≥ 90% ใช้เป็นยาเริ่มต้นได้, 70–89% เฝ้าระวัง, &lt; 70% ไม่แนะนำเป็นยาเริ่มต้น (empiric)</li><li>ข้อจำกัด: ไฟล์รายงานเป็นข้อมูลรวม จึงตรวจไม่ได้ว่านับเฉพาะเชื้อแรกของผู้ป่วยแต่ละรายในช่วงเวลานั้นตาม CLSI M39 หรือไม่</li>
+      <li>ตามแนวทาง CLSI M39 ค่า % ความไวที่มีจำนวนเชื้อน้อยกว่า 30 isolates ควรแปลผลอย่างระมัดระวัง ช่องที่ n &lt; 10 แสดงตัวเลขแบบบาง</li>
     </ul>
   </details>
 </div>
@@ -615,7 +612,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
         const p2025 = Math.round(100 * o.s2025 / o.t2025), p2026 = Math.round(100 * o.s2026 / o.t2026);
         const change = p2026 - p2025;
         const p2027 = Math.max(0, Math.min(100, p2026 + change));
-        out.push({ key: o.key, organism: o.organism, antibiotic: o.antibiotic, n2025: o.t2025, p2025, n2026: o.t2026, p2026, change, p2027, status: p2027 >= 90 ? 'ใช้ได้' : p2027 >= 70 ? 'เฝ้าระวัง' : 'ไม่แนะนำ' });
+        out.push({ key: o.key, organism: o.organism, antibiotic: o.antibiotic, n2025: o.t2025, p2025, n2026: o.t2026, p2026, change, p2027, status: p2027 >= 80 ? 'ใช้ได้' : p2027 >= 60 ? 'เฝ้าระวัง' : 'ไม่แนะนำ' });
       }
       return out;
     },
@@ -714,7 +711,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
         const row = { key: g.key, specimen: g.specimen, organism: g.organism, antibiotic: g.antibiotic, n_total: total, n_halves: idx.length,
           r2026: t26 > 0 ? Math.round(100 * (t26 - s26) / t26) : null, slope: Math.round(slope * 10) / 10 || 0, r2027,
           fit_start: Math.round(at(X[0]) * 10) / 10, fit_h1_2027: Math.round(at(2027.25)), fit_h2_2027: Math.round(at(2027.75)),
-          status: r2027 <= 10 ? 'ใช้ได้' : r2027 <= 30 ? 'เฝ้าระวัง' : 'ไม่แนะนำ' };
+          status: r2027 <= 20 ? 'ใช้ได้' : r2027 <= 40 ? 'เฝ้าระวัง' : 'ไม่แนะนำ' };
         COL.forEach((c, i) => { row['r_' + c] = g.t[i] > 0 ? Math.round(100 * (g.t[i] - g.s[i]) / g.t[i]) : null; row['n_' + c] = g.t[i]; });
         out.push(row);
       }
@@ -796,7 +793,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
     const clsOf = (a) => (ORDER.get(a) || { cls: 'Others', idx: 9999 });
     const sortAbx = (list) => [...list].sort((a, b) => clsOf(a).idx - clsOf(b).idx || a.localeCompare(b));
     const enc = (s) => String(s).replace(/%/g, '%25').replace(/&/g, '%26').replace(/=/g, '%3D');
-    const tier = (p) => (p >= 90 ? 's-hi' : p >= 70 ? 's-mid' : 's-lo');
+    const tier = (p) => (p >= 80 ? 's-hi' : p >= 60 ? 's-mid' : 's-lo');
     const fmt = d3.format(',');
     const periodLabel = (y, p) => (p === 'ALL' ? 'รวมทั้งปี ' + y : (PERIODS.find((x) => x.year === y && x.period === p) || {}).label || p);
     const mark = (el, src, field, key) => { el.dataset.source = src; el.dataset.field = field; el.dataset.where = 'key=' + enc(key); return el; };
@@ -901,7 +898,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
     td.className = 'ab-c';
     if (!r) return;
     td.classList.add(ABG.tier(r.pct));
-    if (r.tested < 30) td.classList.add('low-n');
+    if (r.tested < 10) td.classList.add('low-n');
     td.append(ABG.mark(ABG.span('b', r.pct), 'abg', 'pct', r.key));
     if (!noN) td.append(ABG.mark(ABG.span('small', r.tested), 'abg', 'tested', r.key));
     td.dataset.tip = JSON.stringify([r.organism, r.antibiotic, r.susceptible, r.tested, r.pct]);
@@ -1244,7 +1241,7 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
       svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(v)).attr('y2', y(v)).style('stroke', 'var(--cds-chart-grid)');
       svg.append('text').attr('x', m.l - 6).attr('y', y(v) + 4).attr('text-anchor', 'end').text(v + '%');
     });
-    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(10)).attr('y2', y(10)).style('stroke', 'var(--ab-bad)').style('stroke-dasharray', '3 3').style('opacity', .7);
+    svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(20)).attr('y2', y(20)).style('stroke', 'var(--ab-bad)').style('stroke-dasharray', '3 3').style('opacity', .7);
     const ticks = [...P_HALVES.map((h) => [h[1], h[2]]), ['H1/27', 2027.25], ['H2/27', 2027.75]];
     ticks.forEach(([l, xv]) => svg.append('text').attr('x', x(xv)).attr('y', H - 8).attr('text-anchor', 'middle').text(l));
     svg.append('rect').attr('x', x(2027)).attr('y', m.t).attr('width', x(2027.9) - x(2027)).attr('height', H - m.b - m.t).style('fill', 'var(--color-fg)').style('opacity', .04);
@@ -1304,10 +1301,10 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
     const rows = d.data.filter((r) => r.year === S.year && r.period === S.period && r.specimen === S.bSpec)
       .sort((a, b) => b.pct - a.pct || b.tested - a.tested);
     if (!rows.length) { box.replaceChildren(ABG.span('div', 'ไม่มีการทดสอบยา Broad spectrum ใน ' + S.bSpec + ' ช่วงเวลานี้')); return; }
-    const col = (p) => (p >= 90 ? 'var(--bd-green)' : p >= 70 ? 'var(--bd-yellow)' : 'var(--bd-red)');
+    const col = (p) => (p >= 80 ? 'var(--bd-green)' : p >= 60 ? 'var(--bd-yellow)' : 'var(--bd-red)');
     const arc = d3.arc().innerRadius(30).outerRadius(46);
     box.replaceChildren(...rows.map((r) => {
-      const card = document.createElement('div'); card.className = 'ab-pie' + (r.tested < 30 ? ' low-n' : '');
+      const card = document.createElement('div'); card.className = 'ab-pie' + (r.tested < 10 ? ' low-n' : '');
       const svg = d3.create('svg').attr('viewBox', '-48 -48 96 96').attr('role', 'img')
         .attr('aria-label', r.antibiotic + ' ไว ' + r.pct + '% จากที่ทดสอบ ' + r.tested + ' ตัว');
       const k = (2 * Math.PI * r.pct) / 100;
