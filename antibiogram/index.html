@@ -34,6 +34,9 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
 .ab-foot{margin-top:28px;color:var(--color-fg-muted);font-size:12px;text-align:center}
 </style>
 <script src="vendor/d3-7.9.0.min.js"></script>
+<script src="vendor/hero3d.min.js" defer></script>
+<script src="vendor/liquid-glass/container.js" defer></script>
+<script src="vendor/liquid-glass/button.js" defer></script>
 <script>
 /* Small stand-in for the Claude dashboard runtime: datasets from ./data, calculated views, and redraw-able "drawings". */
 (function () {
@@ -328,10 +331,21 @@ html,body{margin:0;background:var(--color-bg);color:var(--color-fg);font:14px/1.
   .ab-org { color: var(--ab-head); text-decoration-color: var(--ab-sky); }
   .ab-howto { background: color-mix(in srgb, var(--ab-pale) 16%, var(--color-panel)); border: 1px solid var(--ab-line); }
   .ab-notes summary { color: var(--ab-blue); }
+
+  /* React Three Fiber header scene + Liquid Glass tab bar */
+  .ab-hero3d { position: absolute; inset: 0; z-index: 0; }
+  .ab-hero3d canvas { display: block; }
+  @media (max-width: 760px) { .ab-hero3d { opacity: .45; } }
+  .ab-hero .glass-container.ab-glassnav { position: relative; z-index: 1; width: fit-content; max-width: 100%; justify-content: flex-start; padding: 6px; gap: 0; }
+  .ab-hero .glass-container.ab-glassnav canvas { box-shadow: 0 12px 30px rgba(2, 10, 20, .35) !important; }
+  .ab-hero .ab-glassnav .ab-tabs button { background: transparent; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .ab-hero .ab-glassnav .ab-tabs button:hover { background: rgba(255, 255, 255, .14); }
+  .ab-hero .ab-glassnav .ab-tabs button[aria-selected="true"] { background: #A0E0EF; color: #0B2340; border-color: #A0E0EF; }
 </style>
 
 <div class="ab" lang="th" data-read="">
   <header class="ab-head ab-hero" id="top">
+    <div class="ab-hero3d" aria-hidden="true"></div>
     <svg class="ab-bact" aria-hidden="true" focusable="false" viewBox="0 0 620 360" preserveAspectRatio="xMaxYMid meet">
     <defs>
       <linearGradient id="abx-rb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8fd8ef"></stop><stop offset=".45" stop-color="#2f8fca"></stop><stop offset="1" stop-color="#0f4f86"></stop></linearGradient>
@@ -1440,6 +1454,49 @@ gl_FragColor=vec4(col,1.0);}`;
   let t = 0;
   window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => dash.drawAll(), 150); });
 })();
+</script>
+<script>
+/* Header: React Three Fiber bacteria scene (the SVG stays as the fallback), then a Liquid Glass panel behind the tabs.
+   Liquid Glass refracts a snapshot of the page; html2canvas cannot draw this header (CSS gradient + WebGL),
+   so the snapshot is composed here from the header's gradient and the live 3-D canvas. */
+window.addEventListener('load', function enhanceHero() {
+  var hero = document.querySelector('.ab-hero'); if (!hero) return;
+  var holder = hero.querySelector('.ab-hero3d'), svg = hero.querySelector('.ab-bact');
+  var still = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function headerSnapshot() {
+    var r = hero.getBoundingClientRect(), sx = window.scrollX || 0, sy = window.scrollY || 0;
+    var x = r.left + sx, y = r.top + sy, w = r.width, h = r.height;
+    var c = document.createElement('canvas');
+    c.width = Math.ceil(document.documentElement.clientWidth); c.height = Math.ceil(y + h + 4);
+    var g = c.getContext('2d');
+    g.fillStyle = getComputedStyle(document.body).backgroundColor || '#f4f8fc'; g.fillRect(0, 0, c.width, c.height);
+    var a = 120 * Math.PI / 180, dx = Math.sin(a), dy = -Math.cos(a), half = (Math.abs(w * dx) + Math.abs(h * dy)) / 2;
+    var cx = x + w / 2, cy = y + h / 2, lg = g.createLinearGradient(cx - dx * half, cy - dy * half, cx + dx * half, cy + dy * half);
+    lg.addColorStop(0, '#1B365D'); lg.addColorStop(0.55, '#0B2340'); lg.addColorStop(1, '#08182D');
+    g.fillStyle = lg; g.fillRect(x, y, w, h);
+    var gl3d = holder && holder.querySelector('canvas');
+    if (gl3d) { try { g.drawImage(gl3d, x, y, w, h); } catch (e) {} }
+    return c;
+  }
+  function addGlass() {
+    if (typeof Container === 'undefined') return;
+    var nav = hero.querySelector('.ab-tabs'); if (!nav || nav.closest('.glass-container')) return;
+    try {
+      Container.pageSnapshot = headerSnapshot();
+      var glass = new Container({ type: 'rounded', borderRadius: 28, tintOpacity: 0.12 });
+      glass.element.classList.add('ab-glassnav');
+      nav.parentNode.insertBefore(glass.element, nav);
+      glass.element.appendChild(nav);
+      glass.updateSizeFromDOM();
+      var t = 0;
+      window.addEventListener('resize', function () { clearTimeout(t); t = setTimeout(function () { glass.updateSizeFromDOM(); window.dispatchEvent(new Event('scroll')); }, 150); });
+    } catch (e) { console.error('liquid glass', e); }
+  }
+  var mounted = false;
+  try { mounted = typeof window.mountHero3D === 'function' && window.mountHero3D(holder, { still: still, onReady: function () { if (svg) svg.hidden = true; setTimeout(addGlass, 400); } }); }
+  catch (e) { console.error('hero3d', e); }
+  if (!mounted) { holder.remove(); addGlass(); }
+});
 </script>
 </body>
 </html>

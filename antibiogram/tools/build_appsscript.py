@@ -5,6 +5,8 @@ Reads ../index.html, ../data/*.json and ../fonts/*.woff2 and writes ../apps-scri
   Code.gs          doGet() serves Index.html; include() pastes the data files in
   Index.html       the page, with fonts inlined and data read from DataAst / DataIsolates
   DataAst.html, DataIsolates.html   the datasets as compact JSON (columns + rows)
+  Hero3D.html      the React Three Fiber header scene (vendor/hero3d.min.js)
+  LiquidGlass.html Liquid Glass JS (vendor/liquid-glass/)
 
 Run from the antibiogram folder:  python3 tools/build_appsscript.py
 """
@@ -46,7 +48,11 @@ def main():
     # fonts inlined as data URIs
     body = body.replace('url(fonts/dmserif-regular.woff2)', 'url(' + font_uri('dmserif-regular.woff2') + ')')
     body = body.replace('url(fonts/dmserif-italic.woff2)', 'url(' + font_uri('dmserif-italic.woff2') + ')')
-    assert 'fonts/' not in body and 'vendor/' not in head
+    # 3-D header (React Three Fiber bundle) and Liquid Glass: pasted in from their own project files
+    head = head.replace('<script src="vendor/hero3d.min.js" defer></script>', "<?!= include('Hero3D') ?>")
+    head = head.replace('<script src="vendor/liquid-glass/container.js" defer></script>\n<script src="vendor/liquid-glass/button.js" defer></script>',
+                        "<?!= include('LiquidGlass') ?>")
+    assert 'fonts/' not in body and 'vendor/' not in head, re.findall(r'vendor/[^"]+', head)
 
     # data: read from the templates instead of fetch()
     fetch_line = re.search(r"    const \[ast, iso\] = await Promise\.all\(.*?\n", body).group(0)
@@ -63,6 +69,11 @@ def main():
     open(os.path.join(OUT, 'Index.html'), 'w', encoding='utf-8').write(index)
     open(os.path.join(OUT, 'DataAst.html'), 'w', encoding='utf-8').write(compact(os.path.join(ROOT, 'data', 'ast.json')))
     open(os.path.join(OUT, 'DataIsolates.html'), 'w', encoding='utf-8').write(compact(os.path.join(ROOT, 'data', 'isolates.json')))
+    vend = lambda *names: ''.join(open(os.path.join(ROOT, 'vendor', n), encoding='utf-8').read() + '\n' for n in names)
+    open(os.path.join(OUT, 'Hero3D.html'), 'w', encoding='utf-8').write('<script>\n' + vend('hero3d.min.js') + '</script>\n')
+    open(os.path.join(OUT, 'LiquidGlass.html'), 'w', encoding='utf-8').write(
+        '<script>\n/* Liquid Glass JS, (c) Armagan Amcalar, MIT License, github.com/dashersw/liquid-glass-js */\n'
+        + vend('liquid-glass/container.js', 'liquid-glass/button.js') + '</script>\n')
     open(os.path.join(OUT, 'Code.gs'), 'w', encoding='utf-8').write('''/**
  * SCH Antibiogram web app.
  * Deploy > New deployment > Web app: Execute as "Me", Who has access "Anyone".

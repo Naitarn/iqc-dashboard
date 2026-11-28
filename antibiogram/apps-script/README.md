@@ -8,13 +8,15 @@ These files make the antibiogram a Google Apps Script web app that anyone with t
 | `Index` (HTML) | `Index.html` |
 | `DataAst` (HTML) | `DataAst.html` |
 | `DataIsolates` (HTML) | `DataIsolates.html` |
+| `Hero3D` (HTML) | `Hero3D.html` (3-D header: React Three Fiber, about 1 MB) |
+| `LiquidGlass` (HTML) | `LiquidGlass.html` (glass tab bar) |
 | Project settings › manifest | `appsscript.json` |
 
 ## Deploy by hand (no tools needed)
 
 1. Open <https://script.google.com>, choose **New project**, and name it `SCH Antibiogram`.
 2. Replace the contents of `Code.gs` with this folder's `Code.gs`.
-3. Add three HTML files (**+ › HTML**) named exactly `Index`, `DataAst` and `DataIsolates`, and paste in the matching `.html` file, replacing everything in each.
+3. Add five HTML files (**+ › HTML**) named exactly `Index`, `DataAst`, `DataIsolates`, `Hero3D` and `LiquidGlass`, and paste in the matching `.html` file, replacing everything in each. `Hero3D` is large (about 1 MB); paste it in one go and wait for the editor to finish saving.
 4. **Deploy › New deployment › Select type: Web app**
    - Execute as: **Me**
    - Who has access: **Anyone** (anyone with the link, no Google sign-in needed)

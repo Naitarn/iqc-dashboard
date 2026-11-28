@@ -13,6 +13,8 @@ Open `antibiogram/index.html` from any static host (GitHub Pages, or the same ho
 | `data/isolates.json` | Number of isolates per year × half-year × specimen × organism |
 | `fonts/` | DM Serif Display (SIL Open Font License 1.1), used for the page title |
 | `vendor/d3-7.9.0.min.js` | d3 v7.9.0 (ISC License, see `vendor/d3-LICENSE.txt`) |
+| `src/hero3d.jsx`, `vendor/hero3d.min.js` | The 3-D header scene (React Three Fiber), source and bundle; rebuild steps in `vendor/THIRD_PARTY.md` |
+| `vendor/liquid-glass/` | Liquid Glass JS (MIT), the glass panel behind the tabs |
 | `tools/parse.py`, `tools/build.py` | Rebuild the two data files from the N Health `SCH_Antibiogram_*.xls` exports |
 | `apps-script/` | The same page as a Google Apps Script web app (see `apps-script/README.md`); rebuild with `python3 tools/build_appsscript.py` |
 
