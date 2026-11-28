@@ -14,6 +14,7 @@ Open `antibiogram/index.html` from any static host (GitHub Pages, or the same ho
 | `fonts/` | DM Serif Display (SIL Open Font License 1.1), used for the page title |
 | `vendor/d3-7.9.0.min.js` | d3 v7.9.0 (ISC License, see `vendor/d3-LICENSE.txt`) |
 | `tools/parse.py`, `tools/build.py` | Rebuild the two data files from the N Health `SCH_Antibiogram_*.xls` exports |
+| `apps-script/` | The same page as a Google Apps Script web app (see `apps-script/README.md`); rebuild with `python3 tools/build_appsscript.py` |
 
 ## Updating the data
 
