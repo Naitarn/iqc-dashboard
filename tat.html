@@ -144,7 +144,7 @@ loadSheet().then(r=>boot(toRows(r),fmtTime(new Date()))).catch(e=>{
 setTimeout(()=>location.reload(),10*60*1000); // รีเฟรชทุก 10 นาที
 function boot(rows,updated){
 const DATA={updated};
-const ORDER=["Hematology","Chemistry","Microscopic","Immunology","Blood Bank"];
+const ORDER=["Hematology","Chemistry","Microscopic","Immunology","Coagulation","Trop I","Blood Bank"];
 const SECS=[...ORDER,...[...new Set(rows.map(r=>r.s))].filter(s=>!ORDER.includes(s))];
 const DEF_TARGET=(rows.find(r=>r.t!=null)||{t:90}).t; // เป้าของเซกชั่นที่ยังไม่มีข้อมูล ใช้ตามเป้าในชีต
 // ถ้าทุกแถว ทันเวลา+เกินเวลา = 100 แปลว่าชีตกรอกเป็น % (Achieve %) ไม่ใช่จำนวนรายการ
